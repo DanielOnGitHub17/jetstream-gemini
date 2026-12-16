@@ -692,17 +692,21 @@ class AgentRuntime(
             startLive()
             return
         }
-        if (duplex?.isActive == true) {
+        // While its own question waits the button cannot switch listening off: that left the question with no way to be answered.
+        val waiting = question != null || confirmation != null
+        if (duplex?.isActive == true && !waiting) {
             voiceArmed = false
             voice.close()
             duplex?.cancel()
+            listeningOff()
             return
         }
-        if (listening?.isActive == true) {
+        if (listening?.isActive == true && !waiting) {
             voiceArmed = false
             voice.close()
             listening?.cancel()
             mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
+            listeningOff()
             return
         }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -714,10 +718,16 @@ class AgentRuntime(
             return
         }
         voiceArmed = true
+        Log.i(TAG, "mic: pressed, listening on" + if (waiting) " (a question is waiting)" else "")
         attention.tapped()
         quiet()
         warmUp()
         if (task?.isActive == true && settings.settings.value.keepListening) keepListening() else listen()
+    }
+
+    private fun listeningOff() {
+        Log.i(TAG, "mic: pressed, listening off")
+        showAnswer(LISTENING_OFF, STATUS_SHOWN_MS)
     }
 
     /**
@@ -1264,6 +1274,7 @@ class AgentRuntime(
         private const val UNSURE_BELOW = 0.6f
         private const val HEARD_SHOWN = 120
         const val STATUS_SHOWN_MS = 8_000L
+        const val LISTENING_OFF = "Listening is off. Press the microphone to talk."
         const val MAYBE_NO_ANSWER = "(Heard while your question waited, and it may not be an answer to it.) "
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
