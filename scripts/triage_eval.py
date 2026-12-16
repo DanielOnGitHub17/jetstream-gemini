@@ -117,12 +117,17 @@ def describe(task, said):
 
 def post(url, headers, body):
     request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
-    started = time.perf_counter()
-    try:
-        with urllib.request.urlopen(request, timeout=30) as reply:
-            return json.load(reply), (time.perf_counter() - started) * 1000
-    except urllib.error.HTTPError as e:
-        sys.exit(f"HTTP {e.code} from {url.split('/')[2]}: {e.read().decode(errors='replace')[:300]}")
+    for attempt in range(3):
+        started = time.perf_counter()
+        try:
+            with urllib.request.urlopen(request, timeout=30) as reply:
+                return json.load(reply), (time.perf_counter() - started) * 1000
+        except urllib.error.HTTPError as e:
+            sys.exit(f"HTTP {e.code} from {url.split('/')[2]}: {e.read().decode(errors='replace')[:300]}")
+        except OSError as e:
+            # A dropped connection is not an answer; one that keeps dropping ends the run.
+            if attempt == 2:
+                sys.exit(f"no connection to {url.split('/')[2]}: {e}")
 
 
 def anthropic(model, system, text):
@@ -158,13 +163,15 @@ def jev(model, system, text):
     return label, ms, usage.get("prompt_tokens", usage.get("input_tokens", 0)), 0
 
 
-def score(moment, rows, tasks, model, call, show):
+def score(moment, rows, tasks, model, call, show, timeout=None, started=frozenset()):
     system, local = prompt(moment), local_rules()
     offered = labels(system)
-    right = lost = wrongly = locally = tokens_in = tokens_out = 0
+    right = lost = wrongly = locally = tokens_in = tokens_out = late = 0
     times, misses = [], []
     for row in rows:
         got = local(tasks[row["task"]], row["said"])
+        if not got and moment == "idle" and row["said"] in started:
+            got = "REQUEST"
         if got:
             locally += 1
         elif call is None:
@@ -175,15 +182,20 @@ def score(moment, rows, tasks, model, call, show):
             reply, ms, t_in, t_out = call(model, system, describe(tasks[row["task"]], row["said"]))
             word = re.sub(r"[^A-Z_]", "", (reply.strip().splitlines() or [""])[0].upper())
             got = word if word in offered else "UNSURE"
+            if timeout and ms > timeout:
+                got, late = "UNSURE", late + 1
+                row["slow"] = word
             times.append(ms)
             tokens_in += t_in
             tokens_out += t_out
         ok = got in row["expect"]
+        row["got"] = got
         right += ok
         lost += got == "IGNORE" and not ok
         wrongly += got in ACTING[moment] and set(row["expect"]) <= {"IGNORE", "UNSURE"}
         if not ok:
-            misses.append(f'  {got:<10} expected {"/".join(row["expect"]):<24} "{row["said"]}"')
+            slow = f'  (too slow; it said {row["slow"] or "nothing"})' if "slow" in row else ""
+            misses.append(f'  {got:<10} expected {"/".join(row["expect"]):<24} "{row["said"]}"{slow}')
     if call is None:
         print(f"{moment}: {len(rows)} sentences, {locally} settled on the device ({right} rightly), {len(rows) - locally} would be sent")
     else:
@@ -194,6 +206,13 @@ def score(moment, rows, tasks, model, call, show):
         print(f"{model}, {moment}: {right}/{len(rows)} right ({100 * right / len(rows):.0f}%), {lost} meant for JetStream but ignored, "
               f"{wrongly} side talk acted on; {locally} settled on the device, {len(times)} sent to the model: {speed}"
               f"${cost / max(len(times), 1) * 1000:.3f} per 1000 utterances")
+        if moment == "idle":
+            # A sentence that can only be a request and still comes back UNSURE costs the user a tap on "Was that for me?".
+            requests = [row for row in rows if row["expect"] == ["REQUEST"]]
+            taps = sum(row["got"] == "UNSURE" for row in requests)
+            slow_taps = sum(row["got"] == "UNSURE" and "slow" in row for row in requests)
+            print(f"  plain requests that need a tap: {taps}/{len(requests)} ({100 * taps / max(len(requests), 1):.0f}%)"
+                  + (f", {slow_taps} of them only because the answer took longer than {timeout} ms ({late} answers did)" if timeout else "") + f"; spent ${cost:.4f}")
     if misses and (show or call is None):
         print("\n".join(misses))
     return not misses
@@ -220,16 +239,25 @@ def main():
     which.add_argument("--check", action="store_true", help="check the set and the rules that need no model; sends nothing")
     parser.add_argument("--moment", choices=list(PROMPTS), help="only speech heard in this moment")
     parser.add_argument("--show", action="store_true", help="list every miss")
+    parser.add_argument("--held-out", action="store_true", help="only the sentences that no prompt or rule was written against")
+    parser.add_argument("--batch", type=int, default=1, help="only sentences added in this round of tuning or later")
+    parser.add_argument("--timeout", type=int, help="count an answer slower than this many ms as UNSURE, as the app does")
+    parser.add_argument("--started", help="a file listing the idle sentences the app starts without a model, one a line; "
+                                          "the test IdleSetTest writes it to agent-core/build/idle-started.txt")
     args = parser.parse_args()
     data = json.load(open(os.path.join(ROOT, "scripts/triage_set.json"), encoding="utf-8"))
     problems = check(data)
     if problems:
         sys.exit("\n".join(problems))
+    started = frozenset(open(args.started, encoding="utf-8").read().splitlines()) if args.started else frozenset()
     call = None if args.check else jev if "jev" in args.model else openai if args.model.startswith("gpt") else anthropic
     fine = True
     for moment in [args.moment] if args.moment else PROMPTS:
-        rows = [row for row in data["utterances"] if data["tasks"][row["task"]].get("moment", "working") == moment]
-        fine &= score(moment, rows, data["tasks"], args.model, call, args.show)
+        rows = [row for row in data["utterances"] if data["tasks"][row["task"]].get("moment", "working") == moment
+                and (row.get("held_out", False) or not args.held_out) and row.get("batch", 1) >= args.batch]
+        if not rows:
+            continue
+        fine &= score(moment, rows, data["tasks"], args.model, call, args.show, args.timeout, started)
     if args.check and not fine:
         sys.exit(1)
 
