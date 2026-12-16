@@ -38,6 +38,7 @@ import dev.jetstream.core.agent.ModelTurn
 import dev.jetstream.core.agent.Part
 import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.SystemPrompt
+import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.agent.UserTurn
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
@@ -69,10 +70,19 @@ class ClaudeModelSession(
         }
         val stop = stopKind(message)
         if (stop == StopKind.REFUSAL || stop == StopKind.MAX_TOKENS) {
-            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message))
+            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message), usage(message))
         }
         history = params.toBuilder().addMessage(message).build().messages()
-        return ModelTurn(text(message), toolCalls(message), stop)
+        return ModelTurn(text(message), toolCalls(message), stop, usage = usage(message))
+    }
+
+    private fun usage(message: BetaMessage): Usage = message.usage().let {
+        Usage(
+            inputTokens = it.inputTokens(),
+            cacheReadTokens = it.cacheReadInputTokens().orElse(0L),
+            cacheWriteTokens = it.cacheCreationInputTokens().orElse(0L),
+            outputTokens = it.outputTokens(),
+        )
     }
 
     private fun stream(params: MessageCreateParams, onText: (String) -> Unit): BetaMessage {

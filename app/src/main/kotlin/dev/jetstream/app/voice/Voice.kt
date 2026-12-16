@@ -24,24 +24,49 @@ class VoiceInput(private val context: Context) {
     private val onDevice: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
+    /** The on-device recognizer exists on many devices without its language model installed. */
+    private var onDeviceUnusable = false
+
+    /** Set when the last [listen] failed because no recognizer on the device can handle the language. */
+    var languageUnavailable = false
+        private set
+
     /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
     suspend fun listen(onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+        languageUnavailable = false
         if (!available) return@withContext null
+        val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice && !onDeviceUnusable
+        val (heard, error) = listenOnce(useOnDevice, onPartial)
+        if (error !in LANGUAGE_ERRORS) return@withContext heard
+        if (useOnDevice) {
+            onDeviceUnusable = true
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                Log.i(TAG, "on-device speech recognition has no language model; using the default recognizer")
+                val (retried, retryError) = listenOnce(onDevice = false, onPartial)
+                languageUnavailable = retryError in LANGUAGE_ERRORS
+                return@withContext retried
+            }
+        }
+        languageUnavailable = true
+        null
+    }
+
+    private suspend fun listenOnce(onDevice: Boolean, onPartial: (String) -> Unit): Pair<String?, Int?> {
         val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
         }
         try {
-            suspendCancellableCoroutine { continuation ->
-                fun finish(text: String?) {
-                    if (continuation.isActive) continuation.resume(text?.trim()?.takeIf { it.isNotEmpty() })
+            return suspendCancellableCoroutine { continuation ->
+                fun finish(text: String?, error: Int? = null) {
+                    if (continuation.isActive) continuation.resume(text?.trim()?.takeIf { it.isNotEmpty() } to error)
                 }
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onResults(results: Bundle) = finish(best(results))
                     override fun onError(error: Int) {
-                        Log.i(TAG, "speech recognizer error $error")
-                        finish(null)
+                        Log.i(TAG, "speech recognizer error $error" + if (onDevice) " (on-device)" else "")
+                        finish(null, error)
                     }
                     override fun onPartialResults(partialResults: Bundle) {
                         best(partialResults)?.takeIf { it.isNotBlank() }?.let(onPartial)
@@ -70,6 +95,9 @@ class VoiceInput(private val context: Context) {
 
     private companion object {
         const val TAG = "JetStream"
+
+        /** ERROR_LANGUAGE_NOT_SUPPORTED and ERROR_LANGUAGE_UNAVAILABLE. */
+        val LANGUAGE_ERRORS = setOf(12, 13)
     }
 }
 
@@ -78,14 +106,25 @@ class VoiceOutput(context: Context) {
     private val ready = CompletableDeferred<Boolean>()
     private var counter = 0
 
-    private val tts = TextToSpeech(context.applicationContext) { status -> ready.complete(status == TextToSpeech.SUCCESS) }.apply {
+    private val tts = TextToSpeech(context.applicationContext) { status ->
+        Log.i(TAG, "text-to-speech " + if (status == TextToSpeech.SUCCESS) "ready" else "failed to start (status $status)")
+        ready.complete(status == TextToSpeech.SUCCESS)
+    }.apply {
         setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String) = Unit
-            override fun onDone(utteranceId: String) = done(utteranceId)
+            override fun onStart(utteranceId: String) {
+                Log.i(TAG, "speech started ($utteranceId)")
+            }
+            override fun onDone(utteranceId: String) {
+                Log.i(TAG, "speech finished ($utteranceId)")
+                done(utteranceId)
+            }
             override fun onStop(utteranceId: String, interrupted: Boolean) = done(utteranceId)
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String) = done(utteranceId)
-            override fun onError(utteranceId: String, errorCode: Int) = done(utteranceId)
+            override fun onError(utteranceId: String, errorCode: Int) {
+                Log.w(TAG, "speech failed ($utteranceId, error $errorCode)")
+                done(utteranceId)
+            }
         })
     }
 
@@ -108,6 +147,10 @@ class VoiceOutput(context: Context) {
         } finally {
             pending.remove(id)
         }
+    }
+
+    private companion object {
+        const val TAG = "JetStream"
     }
 
     fun stop() {

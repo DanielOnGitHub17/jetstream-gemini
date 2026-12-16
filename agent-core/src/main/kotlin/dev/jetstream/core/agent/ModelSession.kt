@@ -19,6 +19,7 @@ data class ModelTurn(
     val toolCalls: List<ToolCall>,
     val stop: StopKind,
     val stopDetail: String? = null,
+    val usage: Usage = Usage(),
 )
 
 enum class ModelErrorKind { AUTH, PERMISSION, RATE_LIMIT, OVERLOADED, NETWORK, BAD_REQUEST, SERVER, UNKNOWN }

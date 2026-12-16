@@ -1,0 +1,16 @@
+# Pixel Tablet emulator, Android 17, started without audio. Debug build.
+# What this shows: the text-to-speech engine initialises and reports an utterance started and
+# finished, and the Quick Settings tile starts the recognizer. What it does not show: that speech
+# was audible, or that the recognizer understood anything. Nobody spoke and nothing was heard.
+
+# Scripted demo with "Speak replies" on (the closing line is spoken):
+I JetStream: debug demo started=true
+I JetStream: task ended: Completed
+I JetStream: text-to-speech ready
+I JetStream: speech started (jetstream-0)
+I JetStream: speech finished (jetstream-0)
+
+# Quick Settings tile clicked (cmd statusbar click-tile). The on-device recognizer has no
+# language model on this image, so JetStream falls back to the default recognizer:
+I JetStream: speech recognizer error 13 (on-device)
+I JetStream: on-device speech recognition has no language model; using the default recognizer
