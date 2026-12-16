@@ -30,8 +30,12 @@ sealed interface Expected {
 /** One action that worked, as the model asked for it, and the screen it was asked for. */
 data class SavedStep(val call: ToolCall, val expected: Expected)
 
-/** [end] is the screen the run finished on, or null when every closing action confirmed its own result. */
-data class SavedRun(val request: String, val steps: List<SavedStep>, val end: Expected.Screen?)
+/**
+ * [end] is the screen the run finished on, or null when every closing action confirmed its own result.
+ * [proven] is false when the run only led somewhere, so that the model has to check what is there:
+ * it may have found things already as the user wanted them, which need not be so the next time.
+ */
+data class SavedRun(val request: String, val steps: List<SavedStep>, val end: Expected.Screen?, val proven: Boolean)
 
 /**
  * The runs that can be repeated without the model, by request. It holds text the user typed or said
@@ -89,6 +93,7 @@ private object ShortcutJson {
                     mapOf("tool" to it.call.name, "input" to it.call.input, "expected" to expected(it.expected))
                 },
                 "end" to run.end?.let(::expected),
+                "proven" to run.proven,
             )
         })
     )
@@ -103,6 +108,7 @@ private object ShortcutJson {
                     SavedStep(ToolCall("saved-$i", step["tool"] as String, map(step["input"])), expected(map(step["expected"])))
                 },
                 run["end"]?.let { expected(map(it)) as Expected.Screen },
+                run["proven"] as Boolean,
             )
         }
     } catch (_: Exception) {

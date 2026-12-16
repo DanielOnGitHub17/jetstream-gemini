@@ -96,6 +96,9 @@ class AgentLoop(
     private var learner: ShortcutLearner? = null
     private var hasRun = false
 
+    /** True once the model has asked for an action in this run. */
+    private var usedTools = false
+
     /** What was repeated since the model last heard from the user, which it has to be told. */
     private val unheard = ArrayList<String>()
 
@@ -188,7 +191,7 @@ class AgentLoop(
         val unrepeatable = ShortcutRules.unrepeatable(request, followsOn = hasRun)
         val saved = shortcuts?.takeIf { unrepeatable == null }?.find(request)
         val repeated = saved?.let { repeat(it) }
-        if (repeated != null && repeated.stopped == null) {
+        if (repeated != null && repeated.stopped == null && saved.proven) {
             justUsed = request
             unheard += "Before this, the user asked: \"$request\". JetStream did it by repeating the steps that worked last time, without you."
             onEvent(AgentEvent.AssistantText(REPEATED))
@@ -198,8 +201,12 @@ class AgentLoop(
         learner = if (shortcuts != null && halfDone == null) ShortcutLearner(request, match).also { l -> unrepeatable?.let(l::rule) } else null
         val told = unheard.takeLast(MAX_UNHEARD) + request + listOfNotNull(halfDone?.let(::handOver))
         unheard.clear()
+        usedTools = false
         val outcome = loop(UserTurn(owed.map(::withoutImages), told.map { Part.Text(it) } + observe()))
         if (outcome is AgentOutcome.Completed) learner?.let { learn(request, it, outcome.text) }
+        if (halfDone != null && halfDone.stopped == null) {
+            if (usedTools || outcome !is AgentOutcome.Completed) drop(request, "the steps were not enough") else justUsed = request
+        }
         return outcome
     }
 
@@ -274,7 +281,8 @@ class AgentLoop(
     private fun handOver(repeat: Repeat): String =
         "Before asking you, JetStream repeated these steps, which worked for the same request last time:\n" +
             repeat.done.joinToString("\n") { "- $it" } +
-            "\nThen it stopped: ${repeat.stopped}. These steps have already taken effect. Do not do one again that sent, " +
+            (repeat.stopped?.let { "\nThen it stopped: $it." } ?: "\nEvery screen on the way was the same as last time. Check whether the request is now done.") +
+            " These steps have already taken effect. Do not do one again that sent, " +
             "added or changed something. Look at the screen and finish the request from here."
 
     /** Waits out a pause, and gives a user who has started talking a moment to finish the sentence. */
@@ -350,6 +358,7 @@ class AgentLoop(
             }
 
             steps++
+            usedTools = true
             val actStart = clock()
             val results = executeAll(reply.toolCalls)
             val actMs = clock() - actStart

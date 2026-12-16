@@ -598,6 +598,27 @@ class ShortcutsTest {
         assertTrue(notes().isEmpty())
     }
 
+    /** The first run only looked, because there was nothing to change. That must not become "done" when there is. */
+    @Test
+    fun `a run that ended by opening a page has the model check the result`() = runTest {
+        device.dnd = true
+        val way = turn(settings("main"), label("Modes"), label("Do Not Disturb"))
+        ask(dndOn, way, says("It was already on."))
+        assertEquals(1, shortcuts.count.value, notes().toString())
+
+        startAgain()
+        val same = ask(dndOn, says("It is still on."))
+        assertEquals(1, same.requests, "one look instead of two requests")
+        assertEquals(1, shortcuts.count.value, "nothing went wrong, so it is kept")
+
+        startAgain()
+        device.dnd = false
+        val model = ask(dndOn, turn(button()), says("Do Not Disturb is on."))
+        assertTrue(device.dnd)
+        assertEquals(2, model.requests)
+        assertEquals(0, shortcuts.count.value, "the model had to act, so the saved steps were not enough")
+    }
+
     /** open_settings reports an error when the page it opens was already there. */
     @Test
     fun `a request repeated while its page is still open makes no request`() = runTest {

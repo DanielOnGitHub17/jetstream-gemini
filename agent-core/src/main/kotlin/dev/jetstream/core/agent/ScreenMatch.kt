@@ -125,13 +125,22 @@ internal class ScreenMatch(private val device: DeviceController, private val pol
      * counts move on their own, except in [target], the element about to be touched.
      */
     suspend fun screen(app: String?, tree: List<UiElement>, target: UiElement?, patch: Patch?): Expected.Screen? {
-        val seen = tree.filter { it.inUse }.ifEmpty { tree }
-        if (app == null || seen.isEmpty()) return null
+        val facts = facts(tree)
+        if (app == null || facts.isEmpty()) return null
         val display = device.displaySize()
-        val facts = seen.map { fact(it, ScreenFinder.normal(it.text).replace(DIGITS, "#")) }
         val aim = target?.let { fact(it, ScreenFinder.normal(it.text)) }
-        return Expected.Screen(digest((listOf(app, "${display.width}x${display.height}", "$aim") + facts).joinToString("\n")), seen.size, patch)
+        return Expected.Screen(digest((listOf(app, "${display.width}x${display.height}", "$aim") + facts).joinToString("\n")), facts.size, patch)
     }
+
+    /** True when at least half of what was listed is still there, so that something changed on the page and not the page itself. */
+    fun samePage(before: List<UiElement>, after: List<UiElement>): Boolean {
+        val left = facts(after).toMutableList()
+        val most = maxOf(left.size, facts(before).size)
+        return facts(before).count(left::remove) * 2 >= most
+    }
+
+    private fun facts(tree: List<UiElement>): List<String> =
+        tree.filter { it.inUse }.ifEmpty { tree }.map { fact(it, ScreenFinder.normal(it.text).replace(DIGITS, "#")) }
 
     suspend fun patch(shot: Screenshot, at: ImagePoint): Patch? {
         val area = Patch.area(shot.imageSize, at)

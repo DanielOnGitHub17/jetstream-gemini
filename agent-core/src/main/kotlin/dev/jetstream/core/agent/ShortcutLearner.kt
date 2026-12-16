@@ -60,16 +60,23 @@ internal class Seen(val app: String?, val elements: List<UiElement>, val shot: S
  * The model saying that it finished is only one of the conditions; the rest are things the device showed.
  */
 internal class ShortcutLearner(private val request: String, private val match: ScreenMatch) {
+    /** How far the run shows by itself that it did something. Text that was typed only shows it until the page changes. */
+    private enum class Proof { NONE, TYPED, CHANGED }
+
+    /** A touch, the screen it found and what was drawn under it. */
+    private class Touch(val action: AgentAction, val elements: List<UiElement>, val screen: Expected.Screen)
+
     private val steps = ArrayList<SavedStep>()
     private var didSomething = false
+    private var proof = Proof.NONE
     private var planOpen = false
     private var seen: Seen? = null
 
-    /** The screen and the pixels the latest step acted on, to tell whether it changed anything. */
-    private var before: Expected.Screen? = null
+    /** The latest step that acted on what was in front of it, to tell whether it changed anything. */
+    private var latest: Touch? = null
 
-    /** The screen before a tap by label, until something later shows that the tap changed it. */
-    private var unproven: Expected.Screen? = null
+    /** The same, until the screen after it has been read. */
+    private var unsettled: Touch? = null
 
     /** Why this run will not be saved, once that is certain. */
     var reason: String? = null
@@ -84,14 +91,14 @@ internal class ShortcutLearner(private val request: String, private val match: S
 
     /** True when the next action has to be preceded by a look at the screen. */
     fun needsScreen(action: AgentAction): Boolean =
-        reason == null && (Need.of(action) in setOf(Need.CONTROL, Need.SCREEN, Need.PIXELS) || unproven != null)
+        reason == null && (Need.of(action) in setOf(Need.CONTROL, Need.SCREEN, Need.PIXELS) || unsettled != null)
 
     /** The screen came to rest and was read. */
     suspend fun looked(now: Seen) {
         seen = now
         if (reason != null) return
         if (now.elements.any { it.password }) return rule("a password field was on screen")
-        proveLabelTap(now.app, now.elements)
+        settle(now.app, now.elements, now.shot)
     }
 
     /** The screenshot the model is aiming with, or null when the screen may have changed since. */
@@ -103,7 +110,7 @@ internal class ShortcutLearner(private val request: String, private val match: S
         if (device.touched || action is AgentAction.Wait) seen = null
         val tree = device.screen.orEmpty()
         if (tree.any { it.password }) return rule("a password field was on screen")
-        if (tree.isNotEmpty()) proveLabelTap(device.app, tree)
+        if (tree.isNotEmpty()) settle(device.app, tree, null)
         // A page that was already open reports an error too; the next step checks where that led.
         val harmless = !device.touched || action is AgentAction.OpenSettings
         if (outcome.isError && !harmless) return rule("an action only half worked")
@@ -114,12 +121,31 @@ internal class ShortcutLearner(private val request: String, private val match: S
         val expected = match.expected(action, device.app, tree, patch)
             ?: return rule("the screen before ${call.name} says too little to be recognised again")
         steps += SavedStep(call, expected)
-        before = if (expected is Expected.Screen) match.screen(device.app, tree, null, patch) else null
-        unproven = before.takeIf { action is AgentAction.TapText }
-        didSomething = didSomething || when (Need.of(action)) {
-            Need.SCREEN -> action !is AgentAction.PressKey
-            Need.PIXELS -> true
-            else -> action is AgentAction.SetToggle || action is AgentAction.SetTimer
+        latest = if (expected is Expected.Screen) match.screen(device.app, tree, null, patch)?.let { Touch(action, tree, it) } else null
+        unsettled = latest.takeIf { action !is AgentAction.PressKey && action !is AgentAction.TypeText }
+        when (action) {
+            is AgentAction.SetToggle, is AgentAction.SetTimer -> proof = Proof.CHANGED
+            is AgentAction.TypeText -> if (proof == Proof.NONE) proof = Proof.TYPED
+            else -> Unit
+        }
+        didSomething = didSomething || proof != Proof.NONE || Need.of(action) in setOf(Need.SCREEN, Need.PIXELS) && action !is AgentAction.PressKey
+    }
+
+    /**
+     * Reads what the latest touch did from the screen after it: changed something on the page, or
+     * led to another page. A tap by label that shows no change at all has hit something whose state
+     * cannot be checked, so repeating it could undo it.
+     */
+    private suspend fun settle(app: String?, elements: List<UiElement>, shot: Screenshot?) {
+        val touch = unsettled ?: return
+        unsettled = null
+        val unchanged = match.screen(app, elements, null, null)?.print == touch.screen.print
+        val patch = touch.screen.patch
+        when {
+            unchanged && touch.action is AgentAction.TapText -> rule("a tap by label changed nothing that can be checked")
+            unchanged -> if (patch != null && shot != null && match.patch(shot, patch.at)?.looksLike(patch) == false) proof = Proof.CHANGED
+            match.samePage(touch.elements, elements) -> proof = Proof.CHANGED
+            proof == Proof.TYPED -> proof = Proof.NONE
         }
     }
 
@@ -131,20 +157,10 @@ internal class ShortcutLearner(private val request: String, private val match: S
         else -> "it used an action that is not repeated".takeIf { Need.of(action) == Need.NEVER }
     }
 
-    /**
-     * A switch that is tapped by its label and shows no change in the element list has a state that
-     * cannot be checked, so repeating the tap could undo it.
-     */
-    private suspend fun proveLabelTap(app: String?, elements: List<UiElement>) {
-        val untouched = unproven ?: return
-        unproven = null
-        if (match.screen(app, elements, null, null)?.print == untouched.print) rule("a tap by label changed nothing that can be checked")
-    }
-
     /** The run as it can be repeated, or null with [reason] set. */
     suspend fun finish(reply: String): SavedRun? {
         val end = if (confirmed) null else seen?.let { now ->
-            match.screen(now.app, now.elements, null, before?.patch?.let { match.patch(now.shot, it.at) })
+            match.screen(now.app, now.elements, null, latest?.screen?.patch?.let { match.patch(now.shot, it.at) })
         }
         when {
             reason != null -> Unit
@@ -156,11 +172,11 @@ internal class ShortcutLearner(private val request: String, private val match: S
             !confirmed && end == null -> rule("the final screen says too little to be recognised again")
             end != null && changedNothing(end) -> rule("the last action changed nothing on screen")
         }
-        return if (reason == null) SavedRun(request, steps, end) else null
+        return if (reason == null) SavedRun(request, steps, end, proven = proof != Proof.NONE) else null
     }
 
     private fun changedNothing(end: Expected.Screen): Boolean {
-        val start = before ?: return false
+        val start = latest?.screen ?: return false
         return start.print == end.print && (start.patch == null || end.patch == null || start.patch.looksLike(end.patch))
     }
 
