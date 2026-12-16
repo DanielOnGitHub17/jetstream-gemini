@@ -89,7 +89,8 @@ class GptLiveTest {
         assertEquals("Dark theme is on.", result["content"].asText())
         assertTrue(result["event_id"].asText() != progress["event_id"].asText())
         assertEquals("session.close", next()["type"].asText())
-        server.shutdown()
+        // A web socket still closing makes shutdown throw on slow machines; the assertions above are the test.
+        runCatching { server.shutdown() }
     }
 
     @Test
@@ -103,6 +104,7 @@ class GptLiveTest {
         }, server.url("/v1/live/sessions").toString()).start("x")
         assertEquals("OpenAI rejected the API key.", events.poll(5, TimeUnit.SECONDS))
         assertEquals("closed", events.poll(5, TimeUnit.SECONDS))
-        server.shutdown()
+        // A web socket still closing makes shutdown throw on slow machines; the assertions above are the test.
+        runCatching { server.shutdown() }
     }
 }
