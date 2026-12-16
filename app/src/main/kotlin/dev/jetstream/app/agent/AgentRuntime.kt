@@ -236,6 +236,7 @@ class AgentRuntime(
         val message = text.trim()
         if (message.isEmpty()) return
         dismissOffer()
+        if (task?.isActive != true) unsureHearing = false
         append(Speaker.USER, message)
         confirmation?.let {
             it.complete(message.lowercase().trim(' ', '.', '!') in YES_WORDS)
@@ -330,7 +331,7 @@ class AgentRuntime(
             val started = SystemClock.elapsedRealtime()
             mutableState.update { it.copy(phase = Phase.ACTING, status = "On it", plan = emptyList(), paused = false) }
             val done = try {
-                LocalCommands(device, current.safetyPolicy(), current.riskGate(), ::confirm).run(message)
+                LocalCommands(device, current.safetyPolicy(), current.riskGate { unsureHearing }, ::confirm).run(message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -376,7 +377,7 @@ class AgentRuntime(
     }
 
     private fun demoLoop(device: DeviceController, current: AppSettings, session: ModelSession) =
-        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, onEvent = ::handle)
+        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate { unsureHearing }, ::confirm, onEvent = ::handle)
 
     /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
     fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
@@ -386,7 +387,7 @@ class AgentRuntime(
             return
         }
         val current = settings.settings.value
-        val agent = AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm) {
+        val agent = AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate { unsureHearing }, ::confirm) {
             onEvent(it)
             handle(it)
         }
@@ -435,14 +436,14 @@ class AgentRuntime(
             val wait = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 delay(PhraseEnd.JOIN_WITHIN_MS)
                 val mine = synchronized(halfLock) { half?.takeIf { it.said == whole }?.also { half = null } } ?: return@launch
-                deliver(mine.said, vouched, match, mine.since)
+                deliver(mine.said, vouched, match, mine.since, doubtful = true)
             }
             synchronized(halfLock) { half = Half(whole, began, wait) }
             wait.start()
             return
         }
         if (first != null) Log.i(TAG, "voice: joined with the phrase before it")
-        deliver(whole, vouched, match, began)
+        deliver(whole, vouched, match, began, doubtful = first != null)
     }
 
     private class Half(val said: String, val since: Long, val wait: Job)
@@ -450,12 +451,15 @@ class AgentRuntime(
     private val halfLock = Any()
     private var half: Half? = null
 
-    private fun deliver(said: String, vouched: Boolean, match: VoiceMatch?, since: Long) {
+    /** [doubtful] when the words were pieced together or cut short, on top of what the recognizer says about them. */
+    private fun deliver(said: String, vouched: Boolean, match: VoiceMatch?, since: Long, doubtful: Boolean = false) {
         val agent = running
+        val heard = voiceIn.lastHeard?.takeIf { said.endsWith(it.text.trim()) }
+        val unsure = doubtful || heard?.draft == true || (heard?.confidence ?: 1f) < UNSURE_BELOW
         val whose = if (match != null) suspend { match } else voice.since(since)
         scope.launch {
             try {
-                hear(Utterance(said, vouched, whose))
+                hear(Utterance(said, vouched, whose), unsure)
             } finally {
                 // Last, because releasing the hold can run the loop on the spot, and it must find what was said waiting.
                 agent?.userSpeaking(false)
@@ -471,9 +475,16 @@ class AgentRuntime(
     }
 
     /** Every sentence heard comes through here: [Attention] decides whether it was meant for JetStream, and this does what it says. */
-    private suspend fun hear(utterance: Utterance) {
+    private suspend fun hear(utterance: Utterance, unsure: Boolean = false) {
         val said = utterance.text
         val hearing = attention.hear(utterance, ::moment)
+        when (hearing) {
+            is Hearing.Start -> unsureHearing = unsure
+            is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure
+            is Hearing.Offer -> offeredUnsure = unsure
+            else -> Unit
+        }
+        if (unsure) Log.i(TAG, "voice: not sure of these words (cut short, joined, a draft or low confidence)")
         val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source})" }.orEmpty()
         // What people say near an open microphone does not belong in the log of a build that someone uses.
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
@@ -542,8 +553,17 @@ class AgentRuntime(
         val text = mutableState.value.offer ?: return
         dismissOffer()
         // A tap on old words must never be read as the answer to a risky press.
-        if (accept && confirmation == null) submit(text) else discardAhead()
+        if (accept && confirmation == null) {
+            submit(text)
+            unsureHearing = unsureHearing || offeredUnsure
+        } else discardAhead()
+        offeredUnsure = false
     }
+
+    /** Whether the task in hand rests on words that may have been misheard; typed words never are. */
+    @Volatile
+    private var unsureHearing = false
+    private var offeredUnsure = false
 
     private fun discardAhead() {
         loop?.discardPrepared()?.let { inTime ->
@@ -771,7 +791,7 @@ class AgentRuntime(
         if (task?.isActive == true) return BridgeServer.error("JetStream is busy with a task started on the device. Wait for it to end.")
         val current = settings.settings.value
         val active = bridge?.takeIf { bridgeFor == device to current }
-            ?: PcBridge(device, current.safetyPolicy(), current.riskGate(), ::confirm, current.agentConfig()).also {
+            ?: PcBridge(device, current.safetyPolicy(), current.riskGate { unsureHearing }, ::confirm, current.agentConfig()).also {
                 bridge = it
                 bridgeFor = device to current
             }
@@ -814,7 +834,7 @@ class AgentRuntime(
 
     private fun newLoop(device: DeviceController, session: ModelSession, current: AppSettings): AgentLoop =
         AgentLoop(
-            device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm,
+            device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate { unsureHearing }, ::confirm,
             shortcuts.takeIf { current.learnedShortcuts }, ::handle,
         ).also {
             loop = it
@@ -1041,7 +1061,8 @@ class AgentRuntime(
         confirmation = answer
         asks++
         dismissOffer()
-        val prompt = "Allow JetStream to press \"${target.label}\"?"
+        val prompt = if (target.unsure) "I may have misheard you. Press \"${target.label}\"? I heard: \"${request.take(HEARD_SHOWN)}\""
+        else "Allow JetStream to press \"${target.label}\"?"
         append(Speaker.ASSISTANT, prompt, essential = true)
         mutableState.update { it.copy(phase = Phase.ASKING, status = prompt, confirming = prompt) }
         Log.i(TAG, "confirm: waiting for Allow or Deny on \"${target.label}\" (matched \"${target.term}\")")
@@ -1193,6 +1214,8 @@ class AgentRuntime(
         private const val RECENT_FOR_HINTS = 10
         private const val NOT_CAUGHT = "Didn't catch that. Say it again."
         private const val NOT_CAUGHT_MS = 2500L
+        private const val UNSURE_BELOW = 0.6f
+        private const val HEARD_SHOWN = 120
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160

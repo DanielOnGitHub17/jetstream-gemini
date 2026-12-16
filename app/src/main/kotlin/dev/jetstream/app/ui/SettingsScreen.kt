@@ -370,6 +370,11 @@ fun SettingsScreen(
                         "Stricter: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
                         settings.strictApprovals,
                     ) { on -> onChange { it.copy(strictApprovals = on) } }
+                    Toggle(
+                        "Check before sending when unsure what it heard",
+                        "When your words were cut off, joined from two halves, taken from a draft, or the recognizer was not confident, JetStream stops before send, post, share or call and shows what it heard. Typed requests and clearly heard ones go straight through.",
+                        settings.checkUnsureSends,
+                    ) { on -> onChange { it.copy(checkUnsureSends = on) } }
                     Hint("One word or phrase per line, matched as whole words. English only: buttons labelled in other languages, or with an icon and no label, are not caught.")
                     OutlinedTextField(
                         value = settings.riskyTerms,
