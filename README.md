@@ -12,7 +12,7 @@ JetStream is an open-source voice and screen agent for Android, powered by Claud
 | --- | --- | --- |
 | ![The demo card in the JetStream app](docs/media/demo-start.png) | ![The pill reporting three entries that mention dark](docs/media/demo-search.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
 
-> **Status: early.** Device control works on emulators; the live loop with Claude has not been run end to end yet. See [What has been tested](#what-has-been-tested) before you rely on anything here.
+> **Status: early.** Device control, the scripted demo and the safety gates work on emulators; the live loop with Claude has not been run end to end yet. See [What has been tested](#what-has-been-tested) before you rely on anything here.
 
 ## 60-second quickstart
 
@@ -32,7 +32,7 @@ Open JetStream and work down the **Get set up** checklist:
 2. **Allow the microphone.** Only needed for voice; typed commands work without it.
 3. **Add your Anthropic API key.** It is encrypted on the device with the Android Keystore.
 
-Then tap the mic on the floating pill (or type in the app) and ask for something. To stop it at any moment, press **STOP** on the pill or press **volume-down twice**.
+Then tap the mic on the floating pill (or type in the app, or add the **Ask JetStream** tile to Quick Settings) and ask for something. When a task ends, the transcript shows the tokens it used and a rough cost. To stop it at any moment, press **STOP** on the pill or press **volume-down twice**.
 
 ### No API key yet? Watch the scripted demo
 
@@ -109,15 +109,21 @@ You pay Anthropic for your own API usage, and their terms govern what they do wi
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 58 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the safety gate, the agent loop (step cap, cancel, redirect, history), and the Claude client against a local fake of the streaming API.
+**Unit tested** (`./gradlew test`, 81 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the scripted demo, usage and cost arithmetic, and the Claude client.
 
-**Run on emulators** (Android 17 / API 37, Pixel Tablet 2560x1600 and Pixel 8 1080x2400 profiles), using the scripted self-test, which drives the real agent loop and accessibility service with the model replaced by a fixed script:
+The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
+
+**Run on emulators** (Android 17 / API 37, Pixel Tablet 2560x1600 and Pixel 8 1080x2400 profiles), with the model replaced by a fixed script that drives the real agent loop and accessibility service:
 
 - screenshots, the on-screen element list and foreground-app detection;
 - `open_app`, `swipe`, `pinch`, `press_key` back and home, on both profiles;
 - on the tablet also `tap`, `double_tap`, `long_press`, `drag`, `multi_touch`, `type_text` into the Settings search box, and the notifications, quick settings and recents keys;
 - the pill, the touch ripples, the STOP button and the volume-down double press;
-- saving an API key (stored encrypted), and a request with a deliberately invalid key reaching `api.anthropic.com` and coming back as a clear "key rejected" message.
+- the scripted demo, on both profiles, started from the app's own buttons on the tablet;
+- the confirmation gate on the tablet: Deny left the button unpressed, Allow pressed it;
+- saving an API key (stored encrypted), and a request with a deliberately invalid key reaching `api.anthropic.com` and coming back as a clear "key rejected" message;
+- the minified release APK on the tablet: self-test, demo and the invalid-key request all work;
+- the Quick Settings tile starting the recognizer, and text-to-speech reporting that it started and finished an utterance. The emulator had no audio, so nothing was heard or understood.
 
 Logs and screenshots from those runs are in [docs/verification](docs/verification).
 
@@ -127,42 +133,47 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 **Not tested yet:**
 
-- **The live loop with a real API key.** No task has been completed end to end by Claude. Expect prompt and timing tuning.
-- **Voice.** Speech recognition and text-to-speech are wired up but were not exercised; the emulators ran without audio.
-- **Physical devices**, including the Pixel Tablet and Galaxy S24 this is aimed at. Samsung's One UI in particular may behave differently.
-- Hands-free mode, `ask_user` round trips through the UI, the password-field refusal and blocked-app refusal on a device (the last two are unit tested).
+- **The live loop with a real API key.** No task has been completed end to end by Claude, and no request has been accepted by the live API. Expect a first-request fix, then prompt and timing tuning.
+- **Voice, for real.** Nobody has spoken to it and nothing has been heard from it.
+- **Physical devices**, including the Pixel Tablet and Galaxy S24 this is aimed at. Samsung's One UI in particular may behave differently, and the scripted demo is written for stock Android Settings in English.
+- The usage and cost line in the transcript on a device (it needs a real reply), hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
+- The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 
 ## Limitations
 
 - **The live Claude loop is untested end to end.** See above.
 - Screenshots need Android 11+ (`minSdk 30`), and Android rate-limits them, so each step takes at least around a second on top of model time.
 - Apps that mark windows as secure (many banking and DRM video screens) come back black.
-- The agent hides its pill while taking a screenshot, so the pill flickers during a task.
+- The agent hides its pill while taking a screenshot, so the pill flickers during a task. The accessibility screenshot API cannot leave one window out, so there is no clean fix yet.
+- The confirmation gate matches English button labels only, and only taps and submits. See [Safety model](#safety-model).
+- A two-finger pinch that starts inside a wide list row can be delivered by Android as a tap on that row. Pinch on content that zooms, not on lists.
 - Voice depends on the device's speech recogniser. Hands-free mode is a simple listen-again loop: there is no wake word and no barge-in while it is speaking.
 - Text entry uses the accessibility "set text" action on the focused field. Custom-drawn fields (some games, some web canvases) will not accept it.
 - Games and anything needing fast reactions are out of scope; this is a look-then-act loop.
 - No conversation memory across app restarts.
-- The debug APK is large (about 95 MB) because it is not minified. There is no signed release build yet.
+- The cost shown after a task is an estimate from list prices written into the code, not a bill.
+- The release APK (about 42 MB, minified) is signed with a debug key. It is for testing, not for publishing; see [docs/releasing.md](docs/releasing.md).
 
 ## Roadmap
 
 - Run and tune the live loop on real devices; record the demos in [docs/demo-script.md](docs/demo-script.md).
-- Minified, signed release builds.
+- A real signing key and a first tagged release.
 - Better hands-free: wake word, barge-in.
-- iOS, by driving a device through WebDriverAgent.
+- iOS, by driving a device through WebDriverAgent over USB, or AirPlay plus a HID pointer.
 - Desktop (Windows, macOS, Linux).
 - A browser extension.
 
-The last three are plans, not code.
+The last three are plans, not code: nothing has been started. [docs/roadmap.md](docs/roadmap.md) has the detail.
 
 ## Building and contributing
 
 ```
-./gradlew test            # agent-core unit tests
-./gradlew assembleDebug   # the APK
+./gradlew test              # agent-core unit tests
+./gradlew assembleDebug     # the debug APK
+./gradlew assembleRelease   # the minified APK, debug-signed
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs both on every pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs all three on every pull request.
 
 ## License
 

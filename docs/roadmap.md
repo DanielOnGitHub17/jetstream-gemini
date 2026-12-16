@@ -1,0 +1,41 @@
+# Roadmap
+
+What exists today is the Android app in this repository. Everything under "Other platforms" below is a plan: **none of it has been started, and there is no code for it here.**
+
+## Android: next
+
+1. **Run the live loop with a real API key on real devices** (Pixel Tablet, Galaxy S24) and tune the prompt, the settle delay and the screenshot size from what goes wrong. Nothing else on this list matters until this is done.
+2. **Check the request against the live API.** The client is tested against a local replay of the streaming format, not against Anthropic. The first real request may be rejected and need a fix.
+3. **Voice on real hardware.** Speech in and out have only been shown to start on an emulator without audio.
+4. **A real signing key** and a first tagged release. See [releasing.md](releasing.md).
+5. **Better hands-free:** a wake word, and barge-in while JetStream is speaking.
+6. **Less pill flicker.** The pill hides for each screenshot so the model never sees its own controls. Removing the flicker needs a capture path that excludes one window, which the accessibility screenshot API does not offer.
+7. **Confirmation gate in more languages**, and for buttons that have an icon but no label.
+8. **Fast-mode rate limits:** fall back to standard speed on a 429 instead of failing the task.
+
+## Other platforms (not started)
+
+`agent-core` was kept free of Android so that these could reuse it. Each platform needs a new `DeviceController`: a way to take a screenshot, list on-screen elements, inject touches or pointer events, and type.
+
+### iOS
+
+iOS has no equivalent of an Android accessibility service that can drive other apps, so an iOS agent cannot live entirely on the phone. Two routes are worth trying:
+
+- **WebDriverAgent over USB.** A Mac or PC next to the device runs the agent loop and drives the iPhone or iPad through WebDriverAgent, the XCUITest-based server Appium uses. It can take screenshots, read the accessibility tree, tap, swipe and type. It needs a developer-signed WebDriverAgent build on the device and a cable or network link to the computer.
+- **AirPlay plus HID.** Mirror the screen to a computer over AirPlay for the picture, and send touches back as a pointer device (AssistiveTouch with a Bluetooth or USB HID mouse and keyboard). No developer signing on the device, but there is no element list, so the model works from pixels alone, and multi-touch is limited to what a pointer can do.
+
+Open questions: latency over each route, whether pinch and multi-finger gestures can be done at all on the HID route, and how STOP and the touch ripples should work when the agent is not on the device.
+
+### Desktop (Windows, macOS, Linux)
+
+The same loop with screenshots from the OS, the platform accessibility API for the element list (UI Automation, AX, AT-SPI), and synthesized mouse and keyboard input. Blocked apps and the confirmation gate carry over. The hard parts are multiple windows and monitors, and making sure a person can always interrupt.
+
+### Browser extension
+
+A narrower agent that acts inside one tab: the DOM replaces the element list, clicks and typing go through the page, and a screenshot is one tab capture. It is the cheapest of the three to build and the easiest to sandbox, but it only works in the browser.
+
+## Not planned
+
+- A JetStream server or account. Requests go from your device to Anthropic with your own key.
+- Acting inside banking, wallet, payment, password manager or authenticator apps.
+- Solving CAPTCHAs or bypassing lock screens and permission prompts.
