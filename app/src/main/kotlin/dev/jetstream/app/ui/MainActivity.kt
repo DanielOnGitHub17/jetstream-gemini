@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
                         onForgetShortcuts = app.shortcuts::clear,
                         onBack = { showSettings = false },
                         onSelfTest = { SelfTest.run(app.runtime) },
+                        speechLanguages = app.runtime::speechLanguages,
+                        onDownloadLanguage = app.runtime::downloadSpeechLanguage,
                         voice = app.voice,
                     )
                 } else {

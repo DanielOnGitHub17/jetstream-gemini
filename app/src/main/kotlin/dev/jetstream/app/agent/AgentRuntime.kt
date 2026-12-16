@@ -44,6 +44,7 @@ import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
+import dev.jetstream.core.voice.SpeechHints
 import dev.jetstream.core.voice.ListeningWatch
 import dev.jetstream.core.voice.VoiceMatch
 import dev.jetstream.app.bridge.BridgeServer
@@ -136,7 +137,28 @@ class AgentRuntime(
     private val voice: VoiceIdentity,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val voiceIn = VoiceInput(context, { settings.settings.value.onDeviceSpeech }) { settings.settings.value.speechSettleMs.toLong() }
+    private val voiceIn = VoiceInput(
+        context, { settings.settings.value.onDeviceSpeech }, { settings.settings.value.speechLanguage }, { speechHints },
+    ) { settings.settings.value.speechSettleMs.toLong() }
+
+    /** Read when a listening session starts, so it is refreshed before each one and never on the main thread's time. */
+    @Volatile
+    private var speechHints: List<String> = emptyList()
+
+    private suspend fun refreshSpeechHints() {
+        val device = JetStreamAccessibilityService.connected.value ?: return
+        speechHints = runCatching {
+            SpeechHints.of(
+                device.launchableApps().map { it.label },
+                device.uiTree().filterNot { it.password || it.editable }.map { it.text },
+                state.value.transcript.filter { it.speaker == Speaker.USER }.takeLast(RECENT_FOR_HINTS).map { it.text },
+            )
+        }.getOrDefault(speechHints)
+    }
+
+    suspend fun speechLanguages() = voiceIn.languages()
+
+    fun downloadSpeechLanguage(tag: String) = voiceIn.download(tag)
     private val speaker = lazy { VoiceOutput(context) }
     private val voiceOut by speaker
 
@@ -622,6 +644,7 @@ class AgentRuntime(
                 while (task?.isActive == true) {
                     speakingAloud.first { !it }
                     voice.open()
+                    refreshSpeechHints()
                     coroutineScope {
                         val session = launch { voiceIn.listenContinuously(::speechBegan, ::speechPartial) { speechFinal(it) } }
                         val guard = launch {
@@ -1127,6 +1150,7 @@ class AgentRuntime(
     private companion object {
         const val TAG = "JetStream"
         const val MAX_LINES = 200
+        private const val RECENT_FOR_HINTS = 10
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160

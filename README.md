@@ -166,7 +166,7 @@ Speech that is dropped is not kept, shown or sent to the main model. Only debug 
 
 A voice profile, once a build can make one, never leaves the device. It is encrypted, kept out of backups and never logged, and no recording is kept. See [docs/listening.md](docs/listening.md#the-profile).
 
-Speech recognition and text-to-speech otherwise use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control.
+Speech recognition and text-to-speech otherwise use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control. JetStream asks the recognizer for several readings of each phrase with its confidence, tells it which words to expect (the wake phrase, your installed apps, short labels on screen and names from your recent requests; with on-device recognition this list stays on the device, and with the default recognizer it goes wherever the audio goes), and under **Speech language** lets you pick which of the recognizer's kinds of English it listens for. Whether a recognizer uses the expected words is up to it, and this has not been measured with anyone's voice.
 
 You pay the provider for your own API usage, and their terms (and, with OpenRouter, the model host's) govern what they do with the data.
 

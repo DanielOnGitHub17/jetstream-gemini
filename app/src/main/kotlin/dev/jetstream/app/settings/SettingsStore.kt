@@ -88,6 +88,8 @@ data class AppSettings(
     val showText: Boolean = false,
     /** Off sends speech to the device's default recognizer, for a device whose on-device one hears nothing. */
     val onDeviceSpeech: Boolean = true,
+    /** A language tag for the recognizer, such as "en-NG". Empty means the device's own language. */
+    val speechLanguage: String = "",
     /** Lets an agent on a PC, connected by USB, use the device through JetStream's tools. */
     /** OpenAI only: faster replies at a higher price. */
     val priorityTier: Boolean = false,
@@ -177,6 +179,7 @@ class SettingsStore(context: Context) {
             .putBoolean(SPEAK_REPLIES, s.speakReplies)
             .putBoolean("showText", s.showText)
             .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
+            .putString("speechLanguage", s.speechLanguage)
             .putBoolean("pcBridge", s.pcBridge)
             .putBoolean("startWhileJudging", s.startWhileJudging)
             .putBoolean("priorityTier", s.priorityTier)
@@ -212,6 +215,7 @@ class SettingsStore(context: Context) {
             speakReplies = prefs.getBoolean(SPEAK_REPLIES, d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
             onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
+            speechLanguage = prefs.getString("speechLanguage", d.speechLanguage) ?: d.speechLanguage,
             pcBridge = prefs.getBoolean("pcBridge", d.pcBridge),
             startWhileJudging = prefs.getBoolean("startWhileJudging", d.startWhileJudging),
             priorityTier = prefs.getBoolean("priorityTier", d.priorityTier),
