@@ -1,0 +1,184 @@
+package dev.jetstream.core.agent
+
+import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.safety.SafetyPolicy
+import dev.jetstream.core.screen.CoordinateMapper
+import dev.jetstream.core.screen.ScreenshotSizer
+import dev.jetstream.core.tools.ParseResult
+import dev.jetstream.core.tools.ToolCall
+import dev.jetstream.core.tools.ToolInputParser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.ConcurrentLinkedQueue
+
+sealed interface AgentOutcome {
+    data class Completed(val text: String) : AgentOutcome
+    data class StepLimit(val steps: Int) : AgentOutcome
+    data class Refused(val message: String) : AgentOutcome
+    data class Failed(val message: String) : AgentOutcome
+}
+
+sealed interface AgentEvent {
+    data class Thinking(val step: Int) : AgentEvent
+    data class AssistantText(val text: String) : AgentEvent
+    data class ToolStarted(val call: ToolCall) : AgentEvent
+    data class ToolFinished(val call: ToolCall, val outcome: ToolOutcome) : AgentEvent
+}
+
+/**
+ * The agent loop: request -> model -> tool calls in order -> one fresh screenshot and element
+ * list on the tool results -> model, until the model stops calling tools or the step cap is hit.
+ *
+ * Cancel by cancelling the coroutine that called [run]. Tool calls the model made but never got
+ * an answer to are answered at the start of the next [run], so the history stays well-formed.
+ */
+class AgentLoop(
+    private val device: DeviceController,
+    private val session: ModelSession,
+    private val config: AgentConfig = AgentConfig(),
+    private val policy: SafetyPolicy = SafetyPolicy(),
+    askUser: suspend (String) -> String? = { null },
+    private val onEvent: (AgentEvent) -> Unit = {},
+) {
+    private val executor = ToolExecutor(device, policy, askUser)
+    private val running = Mutex()
+    private val injected = ConcurrentLinkedQueue<String>()
+    private var owed: List<ToolResult> = emptyList()
+    private var mapper: CoordinateMapper? = null
+
+    /** Adds a user message that the model sees at the next step boundary of the running task. */
+    fun inject(text: String) {
+        if (text.isNotBlank()) injected += text.trim()
+    }
+
+    suspend fun run(request: String): AgentOutcome {
+        check(running.tryLock()) { "a task is already running" }
+        try {
+            injected.clear()
+            return loop(UserTurn(owed.map(::withoutImages), listOf(Part.Text(request)) + observe()))
+        } finally {
+            running.unlock()
+        }
+    }
+
+    private suspend fun loop(first: UserTurn): AgentOutcome {
+        var turn = first
+        var steps = 0
+        while (true) {
+            onEvent(AgentEvent.Thinking(steps + 1))
+            owed = turn.toolResults
+            val reply = try {
+                session.send(turn) { onEvent(AgentEvent.AssistantText(it)) }
+            } catch (e: ModelException) {
+                return AgentOutcome.Failed(e.userMessage)
+            }
+            when (reply.stop) {
+                StopKind.REFUSAL -> return AgentOutcome.Refused(
+                    "Claude declined this request" + (reply.stopDetail?.let { " ($it)." } ?: ".")
+                )
+                StopKind.MAX_TOKENS -> return AgentOutcome.Failed("The reply was cut off before it finished. Try again.")
+                else -> owed = emptyList()
+            }
+
+            if (reply.toolCalls.isEmpty()) {
+                val redirect = drainInjected()
+                if (redirect.isEmpty()) return AgentOutcome.Completed(reply.text)
+                turn = UserTurn(parts = redirect + observe())
+                continue
+            }
+
+            steps++
+            val results = executeAll(reply.toolCalls)
+            if (steps >= config.stepCap) {
+                owed = results
+                return AgentOutcome.StepLimit(steps)
+            }
+            delay(config.settleMs)
+            val observation = try {
+                observe()
+            } catch (e: CancellationException) {
+                owed = results
+                throw e
+            }
+            val last = results.last()
+            turn = UserTurn(
+                toolResults = results.dropLast(1) + last.copy(parts = last.parts + observation),
+                parts = drainInjected(),
+            )
+        }
+    }
+
+    private suspend fun executeAll(calls: List<ToolCall>): List<ToolResult> {
+        val results = ArrayList<ToolResult>(calls.size)
+        try {
+            for ((index, call) in calls.withIndex()) {
+                if (index > 0) delay(BETWEEN_TOOLS_MS)
+                onEvent(AgentEvent.ToolStarted(call))
+                val outcome = executeOne(call)
+                onEvent(AgentEvent.ToolFinished(call, outcome))
+                results += ToolResult(call.id, listOf(Part.Text(outcome.message)), outcome.isError)
+            }
+        } catch (e: CancellationException) {
+            owed = results + calls.drop(results.size).map {
+                ToolResult(it.id, listOf(Part.Text("Stopped by the user before this finished.")), isError = true)
+            }
+            throw e
+        }
+        return results
+    }
+
+    private suspend fun executeOne(call: ToolCall): ToolOutcome {
+        val size = mapper?.image ?: ScreenshotSizer.targetSize(device.displaySize(), config.screenshotLongEdge)
+        return when (val parsed = ToolInputParser(size).parse(call)) {
+            is ParseResult.Invalid -> ToolOutcome("Invalid input: ${parsed.reason}", isError = true)
+            is ParseResult.Ok -> try {
+                executor.execute(parsed.action, mapper)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ToolOutcome("The action failed: ${e.message ?: e.javaClass.simpleName}", isError = true)
+            }
+        }
+    }
+
+    /** One screenshot plus the element list, or a notice when a protected app is in front. */
+    private suspend fun observe(): List<Part> {
+        val pkg = device.currentPackage()
+        if (policy.isBlocked(pkg)) {
+            mapper = null
+            return listOf(
+                Part.Text(
+                    "Screen not captured: the protected app $pkg is in the foreground. JetStream does not " +
+                        "look at or act inside it. Press home to leave, or tell the user this part is theirs."
+                )
+            )
+        }
+        val display = device.displaySize()
+        val shot = try {
+            device.screenshot(ScreenshotSizer.targetSize(display, config.screenshotLongEdge), config.jpegQuality)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return listOf(Part.Text("The screenshot failed (${e.message ?: e.javaClass.simpleName}). Call screenshot to try again."))
+        }
+        val current = CoordinateMapper(shot.imageSize, shot.displaySize)
+        mapper = current
+        val header = "Screenshot ${shot.imageSize.width}x${shot.imageSize.height} px" +
+            (pkg?.let { ", foreground app $it" } ?: "") + ". Element centres are in screenshot pixels."
+        return listOf(
+            Part.Image(shot.jpeg),
+            Part.Text(header + "\n" + ElementFormatter.format(device.uiTree(), current, config.maxElements)),
+        )
+    }
+
+    private fun drainInjected(): List<Part> = buildList {
+        while (true) add(Part.Text("The user says: " + (injected.poll() ?: break)))
+    }
+
+    private fun withoutImages(result: ToolResult) = result.copy(parts = result.parts.filterIsInstance<Part.Text>())
+
+    private companion object {
+        const val BETWEEN_TOOLS_MS = 150L
+    }
+}

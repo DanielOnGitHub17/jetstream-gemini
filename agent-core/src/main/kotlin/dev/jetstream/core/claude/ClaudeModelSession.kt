@@ -1,0 +1,245 @@
+package dev.jetstream.core.claude
+
+import com.anthropic.client.AnthropicClient
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.core.JsonValue
+import com.anthropic.errors.AnthropicException
+import com.anthropic.errors.AnthropicIoException
+import com.anthropic.errors.AnthropicServiceException
+import com.anthropic.errors.BadRequestException
+import com.anthropic.errors.InternalServerException
+import com.anthropic.errors.NotFoundException
+import com.anthropic.errors.OverloadedException
+import com.anthropic.errors.PaymentRequiredException
+import com.anthropic.errors.PermissionDeniedException
+import com.anthropic.errors.RateLimitException
+import com.anthropic.errors.UnauthorizedException
+import com.anthropic.helpers.BetaMessageAccumulator
+import com.anthropic.models.ErrorType
+import com.anthropic.models.beta.AnthropicBeta
+import com.anthropic.models.beta.messages.BetaBase64ImageSource
+import com.anthropic.models.beta.messages.BetaCacheControlEphemeral
+import com.anthropic.models.beta.messages.BetaContentBlockParam
+import com.anthropic.models.beta.messages.BetaImageBlockParam
+import com.anthropic.models.beta.messages.BetaMessage
+import com.anthropic.models.beta.messages.BetaMessageParam
+import com.anthropic.models.beta.messages.BetaOutputConfig
+import com.anthropic.models.beta.messages.BetaStopReason
+import com.anthropic.models.beta.messages.BetaTextBlockParam
+import com.anthropic.models.beta.messages.BetaTool
+import com.anthropic.models.beta.messages.BetaToolResultBlockParam
+import com.anthropic.models.beta.messages.MessageCreateParams
+import dev.jetstream.core.agent.AgentConfig
+import dev.jetstream.core.agent.Effort
+import dev.jetstream.core.agent.ModelErrorKind
+import dev.jetstream.core.agent.ModelException
+import dev.jetstream.core.agent.ModelSession
+import dev.jetstream.core.agent.ModelTurn
+import dev.jetstream.core.agent.Part
+import dev.jetstream.core.agent.StopKind
+import dev.jetstream.core.agent.SystemPrompt
+import dev.jetstream.core.agent.UserTurn
+import dev.jetstream.core.tools.ToolCall
+import dev.jetstream.core.tools.ToolCatalog
+import dev.jetstream.core.tools.ToolSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import java.util.Base64
+
+/**
+ * A conversation with Claude over the Messages API: streaming, a manual tool loop driven by the
+ * caller, strict custom tools, prompt caching, and server-side refusal fallbacks.
+ */
+class ClaudeModelSession(
+    private val client: AnthropicClient,
+    private val config: AgentConfig,
+) : ModelSession {
+
+    private var history: List<BetaMessageParam> = emptyList()
+
+    override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
+        val params = request(turn)
+        val message = try {
+            runInterruptible(Dispatchers.IO) { stream(params, onText) }
+        } catch (e: AnthropicException) {
+            currentCoroutineContext().ensureActive()
+            throw ClaudeErrors.toModelException(e)
+        }
+        val stop = stopKind(message)
+        if (stop == StopKind.REFUSAL || stop == StopKind.MAX_TOKENS) {
+            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message))
+        }
+        history = params.toBuilder().addMessage(message).build().messages()
+        return ModelTurn(text(message), toolCalls(message), stop)
+    }
+
+    private fun stream(params: MessageCreateParams, onText: (String) -> Unit): BetaMessage {
+        val accumulator = BetaMessageAccumulator.create()
+        client.beta().messages().createStreaming(params).use { response ->
+            response.stream().forEach { event ->
+                accumulator.accumulate(event)
+                event.contentBlockDelta().ifPresent { delta ->
+                    delta.delta().text().ifPresent { onText(it.text()) }
+                }
+            }
+        }
+        return accumulator.message()
+    }
+
+    private fun request(turn: UserTurn): MessageCreateParams {
+        val builder = MessageCreateParams.builder()
+            .model(config.model)
+            .maxTokens(MAX_TOKENS)
+            .systemOfBetaTextBlockParams(listOf(BetaTextBlockParam.builder().text(SystemPrompt.TEXT).build()))
+            .cacheControl(BetaCacheControlEphemeral.builder().build())
+            .outputConfig(BetaOutputConfig.builder().effort(effort(config.effort)).build())
+            .messages(history)
+            .addUserMessageOfContentBlockParams(ClaudeContent.blocks(turn))
+        TOOLS.forEach { builder.addTool(it) }
+        if (config.model in AgentConfig.FALLBACK_MODELS) {
+            builder.addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01).fallbacksDefault()
+        }
+        if (config.fastMode && config.model in AgentConfig.FAST_MODE_MODELS) {
+            builder.speed(MessageCreateParams.Speed.FAST)
+        }
+        return builder.build()
+    }
+
+    private fun stopKind(message: BetaMessage): StopKind = when (message.stopReason().orElse(null)) {
+        BetaStopReason.END_TURN, BetaStopReason.STOP_SEQUENCE -> StopKind.END_TURN
+        BetaStopReason.TOOL_USE -> StopKind.TOOL_USE
+        BetaStopReason.MAX_TOKENS, BetaStopReason.MODEL_CONTEXT_WINDOW_EXCEEDED -> StopKind.MAX_TOKENS
+        BetaStopReason.REFUSAL -> StopKind.REFUSAL
+        else -> StopKind.OTHER
+    }
+
+    private fun refusalDetail(message: BetaMessage): String? =
+        message.stopDetails().flatMap { it.category() }.map { "category: $it" }.orElse(null)
+
+    private fun text(message: BetaMessage): String =
+        message.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
+
+    private fun toolCalls(message: BetaMessage): List<ToolCall> = message.content().mapNotNull { block ->
+        block.toolUse().orElse(null)?.let { use ->
+            val input = try {
+                use._input().convert(Map::class.java)
+            } catch (e: RuntimeException) {
+                null
+            }
+            ToolCall(use.id(), use.name(), input.orEmpty().entries.associate { it.key.toString() to it.value })
+        }
+    }
+
+    companion object {
+        /** Streaming lifts the HTTP timeout concern, so the cap only has to be roomy. */
+        const val MAX_TOKENS = 32_000L
+
+        fun create(apiKey: String, config: AgentConfig): ClaudeModelSession =
+            ClaudeModelSession(AnthropicOkHttpClient.builder().apiKey(apiKey).build(), config)
+
+        private val TOOLS: List<BetaTool> = ToolCatalog.all.map(ClaudeContent::tool)
+
+        private fun effort(effort: Effort): BetaOutputConfig.Effort = when (effort) {
+            Effort.LOW -> BetaOutputConfig.Effort.LOW
+            Effort.MEDIUM -> BetaOutputConfig.Effort.MEDIUM
+            Effort.HIGH -> BetaOutputConfig.Effort.HIGH
+        }
+    }
+}
+
+internal object ClaudeContent {
+    fun tool(spec: ToolSpec): BetaTool {
+        @Suppress("UNCHECKED_CAST")
+        val properties = spec.inputSchema["properties"] as Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        val required = spec.inputSchema["required"] as List<String>
+        val propertiesBuilder = BetaTool.InputSchema.Properties.builder()
+        properties.forEach { (name, schema) -> propertiesBuilder.putAdditionalProperty(name, JsonValue.from(schema)) }
+        return BetaTool.builder()
+            .name(spec.name)
+            .description(spec.description)
+            .strict(true)
+            .inputSchema(
+                BetaTool.InputSchema.builder()
+                    .properties(propertiesBuilder.build())
+                    .required(required)
+                    .putAdditionalProperty("additionalProperties", JsonValue.from(false))
+                    .build()
+            )
+            .build()
+    }
+
+    /** Tool results first, then free content, as the API requires within one user message. */
+    fun blocks(turn: UserTurn): List<BetaContentBlockParam> = buildList {
+        turn.toolResults.forEach { result ->
+            add(
+                BetaContentBlockParam.ofToolResult(
+                    BetaToolResultBlockParam.builder()
+                        .toolUseId(result.toolUseId)
+                        .isError(result.isError)
+                        .contentOfBlocks(result.parts.map(::resultBlock))
+                        .build()
+                )
+            )
+        }
+        turn.parts.forEach { part ->
+            add(
+                when (part) {
+                    is Part.Text -> BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(part.text).build())
+                    is Part.Image -> BetaContentBlockParam.ofImage(image(part))
+                }
+            )
+        }
+    }
+
+    private fun resultBlock(part: Part): BetaToolResultBlockParam.Content.Block = when (part) {
+        is Part.Text -> BetaToolResultBlockParam.Content.Block.ofText(BetaTextBlockParam.builder().text(part.text).build())
+        is Part.Image -> BetaToolResultBlockParam.Content.Block.ofImage(image(part))
+    }
+
+    private fun image(part: Part.Image): BetaImageBlockParam = BetaImageBlockParam.builder()
+        .source(
+            BetaBase64ImageSource.builder()
+                .mediaType(BetaBase64ImageSource.MediaType.IMAGE_JPEG)
+                .data(Base64.getEncoder().encodeToString(part.jpeg))
+                .build()
+        )
+        .build()
+}
+
+internal object ClaudeErrors {
+    /** Most specific first, so each failure keeps the message a person can act on. */
+    fun toModelException(e: AnthropicException): ModelException = when (e) {
+        is UnauthorizedException ->
+            ModelException(ModelErrorKind.AUTH, "Anthropic rejected the API key. Check it in JetStream's settings.", e)
+        is PermissionDeniedException ->
+            ModelException(ModelErrorKind.PERMISSION, "This API key is not allowed to use the selected model.", e)
+        is PaymentRequiredException ->
+            ModelException(ModelErrorKind.PERMISSION, "The Anthropic account needs credit or a payment method.", e)
+        is NotFoundException ->
+            ModelException(ModelErrorKind.BAD_REQUEST, "The selected model was not found. Pick another in settings.", e)
+        is RateLimitException ->
+            ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
+        is OverloadedException ->
+            ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
+        is BadRequestException -> ModelException(
+            ModelErrorKind.BAD_REQUEST,
+            "The request was rejected: " + e.apiMessage().orElse("invalid request").take(200),
+            e,
+        )
+        is InternalServerException ->
+            ModelException(ModelErrorKind.SERVER, "Anthropic had a server error. Try again shortly.", e)
+        is AnthropicServiceException -> when (e.type().orElse(null)) {
+            ErrorType.RATE_LIMIT_ERROR -> ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
+            ErrorType.OVERLOADED_ERROR -> ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
+            ErrorType.AUTHENTICATION_ERROR ->
+                ModelException(ModelErrorKind.AUTH, "Anthropic rejected the API key. Check it in JetStream's settings.", e)
+            else -> ModelException(ModelErrorKind.UNKNOWN, "Anthropic returned an error (${e.statusCode()}).", e)
+        }
+        is AnthropicIoException ->
+            ModelException(ModelErrorKind.NETWORK, "Could not reach Anthropic. Check the internet connection.", e)
+        else -> ModelException(ModelErrorKind.UNKNOWN, "Something went wrong talking to Claude.", e)
+    }
+}
