@@ -7,6 +7,8 @@ import dev.jetstream.core.device.SetTextResult
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.gesture.Gestures
 import dev.jetstream.core.gesture.Stroke
+import dev.jetstream.core.safety.RiskGate
+import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.tools.AgentAction
@@ -21,9 +23,12 @@ class ToolExecutor(
     private val device: DeviceController,
     private val policy: SafetyPolicy,
     private val askUser: suspend (String) -> String?,
+    private val riskGate: RiskGate? = null,
+    private val confirm: suspend (RiskyTarget) -> Boolean = { false },
 ) {
     suspend fun execute(action: AgentAction, mapper: CoordinateMapper?): ToolOutcome {
         blockedReason(action)?.let { return ToolOutcome(it, isError = true) }
+        deniedReason(action, mapper)?.let { return ToolOutcome(it, isError = true) }
         return when (action) {
             is AgentAction.Tap -> gesture(mapper) { Gestures.tap(it.point(action.at)) }
             is AgentAction.DoubleTap -> gesture(mapper) { Gestures.doubleTap(it.point(action.at)) }
@@ -72,6 +77,20 @@ class ToolExecutor(
             "Refused: $pkg is a protected app and JetStream does not act inside it. " +
                 "Tell the user this part is theirs to do, or press home to leave."
         } else null
+    }
+
+    /** The hard stop before a tap or submit on a control labelled as sending, spending or destroying. */
+    private suspend fun deniedReason(action: AgentAction, mapper: CoordinateMapper?): String? {
+        val gate = riskGate ?: return null
+        val target = when (action) {
+            is AgentAction.Tap -> mapper?.let { gate.targetAt(it.point(action.at), device.uiTree()) }
+            is AgentAction.DoubleTap -> mapper?.let { gate.targetAt(it.point(action.at), device.uiTree()) }
+            is AgentAction.TypeText -> if (action.submit) gate.submitTarget(device.uiTree()) else null
+            is AgentAction.PressKey -> if (action.key == Key.ENTER) gate.submitTarget(device.uiTree()) else null
+            else -> null
+        } ?: return null
+        return if (confirm(target)) null
+        else "The user did not allow this: \"${target.label}\" was not activated. Do not try it again unless they ask; tell them it is theirs to do."
     }
 
     private suspend fun gesture(mapper: CoordinateMapper?, build: (CoordinateMapper) -> Gesture): ToolOutcome {

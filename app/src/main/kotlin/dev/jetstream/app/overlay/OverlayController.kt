@@ -27,6 +27,7 @@ class OverlayController(
     private val service: AccessibilityService,
     private val onMic: () -> Unit,
     private val onStop: () -> Unit,
+    private val onConfirm: (Boolean) -> Unit,
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
@@ -64,6 +65,8 @@ class OverlayController(
         visibility = View.GONE
         setOnClickListener { onStop() }
     }
+    private val deny = choice("Deny", 0xFF475569.toInt()) { onConfirm(false) }
+    private val allow = choice("Allow", 0xFF16A34A.toInt()) { onConfirm(true) }
     private val pill = LinearLayout(service).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -77,6 +80,8 @@ class OverlayController(
         addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)))
         addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
+        addView(deny, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)).apply { marginEnd = dp(8) })
+        addView(allow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
     }
 
     private val pillParams = WindowManager.LayoutParams(
@@ -121,9 +126,13 @@ class OverlayController(
         attached = false
     }
 
-    fun render(text: String, busy: Boolean, listening: Boolean) {
+    /** While [confirming], Allow and Deny take the place of the mic and STOP so neither is hit by mistake. */
+    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean) {
         status.text = text.ifBlank { IDLE_TEXT }
-        stop.visibility = if (busy) View.VISIBLE else View.GONE
+        stop.visibility = if (busy && !confirming) View.VISIBLE else View.GONE
+        mic.visibility = if (confirming) View.GONE else View.VISIBLE
+        deny.visibility = if (confirming) View.VISIBLE else View.GONE
+        allow.visibility = if (confirming) View.VISIBLE else View.GONE
         mic.background = circle(if (listening) MIC_LISTENING else MIC_IDLE)
     }
 
@@ -178,6 +187,22 @@ class OverlayController(
             }
             true
         }
+    }
+
+    private fun choice(label: String, color: Int, onClick: () -> Unit) = TextView(service).apply {
+        text = label
+        contentDescription = "$label this action"
+        setTextColor(0xFFFFFFFF.toInt())
+        textSize = 16f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            cornerRadius = dp(28).toFloat()
+            setColor(color)
+        }
+        setPadding(dp(18), 0, dp(18), 0)
+        visibility = View.GONE
+        setOnClickListener { onClick() }
     }
 
     private fun circle(color: Int) = GradientDrawable().apply {

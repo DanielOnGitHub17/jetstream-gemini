@@ -42,6 +42,7 @@ import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
+import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.SafetyPolicy
 import kotlin.math.roundToInt
 
@@ -158,6 +159,26 @@ fun SettingsScreen(
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     )
                     TextButton(onClick = { onChange { it.copy(blockedApps = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n")) } }) {
+                        Text("Restore defaults")
+                    }
+                }
+
+                Card {
+                    Title("Risky actions")
+                    Toggle(
+                        "Confirm risky actions",
+                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill.",
+                        settings.confirmRisky,
+                    ) { on -> onChange { it.copy(confirmRisky = on) } }
+                    Hint("One word or phrase per line, matched as whole words. English only: buttons labelled in other languages, or with an icon and no label, are not caught.")
+                    OutlinedTextField(
+                        value = settings.riskyTerms,
+                        onValueChange = { v -> onChange { it.copy(riskyTerms = v) } },
+                        enabled = settings.confirmRisky,
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                    TextButton(onClick = { onChange { it.copy(riskyTerms = RiskGate.DEFAULT_TERMS.joinToString("\n")) } }) {
                         Text("Restore defaults")
                     }
                 }

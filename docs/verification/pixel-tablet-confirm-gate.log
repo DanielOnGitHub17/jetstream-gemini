@@ -1,0 +1,17 @@
+# Pixel Tablet emulator, Android 17. Debug build. A dummy API key was saved so that JetStream's
+# own Settings screen showed a "Remove key" button, then a one-step script tapped that button twice.
+
+# Run 1: Deny pressed on the pill. The button was not tapped and the key was still saved.
+I JetStream: SELFTEST start
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 25 elements, foreground dev.jetstream.app
+I JetStream: confirm: waiting for Allow or Deny on "Remove key" (matched "remove")
+I JetStream: confirm: denied
+I JetStream: tap -> error: The user did not allow this: "Remove key" was not activated. Do not try it again unless they ask; tell them it is theirs to do.
+I JetStream: SELFTEST RESULT FAIL steps=1/1 failures=1 observations=2 outcome=Completed(text=Self-test finished.)
+
+# Run 2: Allow pressed on the pill. The button was tapped and the screen then read "No key saved."
+I JetStream: SELFTEST start
+I JetStream: confirm: waiting for Allow or Deny on "Remove key" (matched "remove")
+I JetStream: confirm: allowed
+I JetStream: tap -> Done.
+I JetStream: SELFTEST RESULT PASS steps=1/1 failures=0 observations=2 outcome=Completed(text=Self-test finished.)

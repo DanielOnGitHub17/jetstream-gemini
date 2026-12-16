@@ -1,0 +1,57 @@
+package dev.jetstream.core.safety
+
+import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.gesture.Point
+
+/** A control the agent is about to activate whose label says it sends, spends or destroys. */
+data class RiskyTarget(val label: String, val term: String)
+
+/**
+ * Finds labels such as "Send", "Pay now" or "Delete" under a tap. Matching is on whole words,
+ * case-insensitive, and English only: a button labelled in another language, or with an icon
+ * and no accessible label, is not caught. The model is still told to ask first in every case.
+ */
+class RiskGate(terms: List<String> = DEFAULT_TERMS) {
+    val terms: List<String> = terms.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+
+    // Longest first, so "confirm payment" is reported rather than a shorter term inside it.
+    private val matchers = this.terms.sortedByDescending { it.length }.map { term ->
+        term to Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(term).replace(" ", "\\E\\s+\\Q") + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+    }
+
+    fun match(label: String): String? {
+        if (label.isBlank() || label.length > MAX_LABEL) return null
+        return matchers.firstOrNull { (_, regex) -> regex.containsMatchIn(label) }?.first
+    }
+
+    /** The risky control at [at], if any: the innermost labelled element there, or the innermost clickable one. */
+    fun targetAt(at: Point, elements: List<UiElement>): RiskyTarget? {
+        val under = elements
+            .filter { it.bounds.contains(at) && it.text.isNotBlank() && !it.editable }
+            .sortedBy { it.bounds.width * it.bounds.height }
+        return listOfNotNull(under.firstOrNull(), under.firstOrNull { it.clickable })
+            .firstNotNullOfOrNull { e -> match(e.text)?.let { RiskyTarget(clean(e.text), it) } }
+    }
+
+    /** Pressing enter in a field usually activates the screen's main button, so a risky button on screen counts. */
+    fun submitTarget(elements: List<UiElement>): RiskyTarget? = elements
+        .filter { it.clickable && it.enabled && !it.editable }
+        .firstNotNullOfOrNull { e -> match(e.text)?.let { RiskyTarget(clean(e.text), it) } }
+
+    private fun clean(label: String) = label.replace(Regex("\\s+"), " ").trim()
+
+    companion object {
+        /** Real button labels are short; long text that happens to contain a term is prose. */
+        const val MAX_LABEL = 48
+
+        val DEFAULT_TERMS: List<String> = listOf(
+            "send", "post", "publish", "reply all", "share",
+            "pay", "buy", "order", "purchase", "checkout", "check out", "subscribe", "donate", "book now",
+            "confirm payment", "transfer", "withdraw",
+            "delete", "remove", "erase", "uninstall", "factory reset", "clear data",
+            "submit",
+        )
+
+        fun parse(text: String): List<String> = text.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+}

@@ -40,7 +40,9 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
 
     override fun onServiceConnected() {
         val runtime = (application as JetStreamApp).runtime
-        overlay = OverlayController(this, onMic = runtime::micPressed, onStop = runtime::stop)
+        // The system can reconnect a live service (uiautomator does), which must not leave two pills.
+        if (::overlay.isInitialized) overlay.detach()
+        overlay = OverlayController(this, onMic = runtime::micPressed, onStop = runtime::stop, onConfirm = runtime::answerConfirmation)
         overlay.attach()
         instance.value = this
         Log.i(TAG, "accessibility service connected")

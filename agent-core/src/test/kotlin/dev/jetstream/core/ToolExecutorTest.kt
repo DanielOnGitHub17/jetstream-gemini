@@ -22,7 +22,7 @@ class ToolExecutorTest {
     private val device = FakeDeviceController()
     private val mapper = CoordinateMapper(Size(1344, 840), Size(2560, 1600))
     private var answer: String? = "yes"
-    private val executor = ToolExecutor(device, SafetyPolicy()) { answer }
+    private val executor = ToolExecutor(device, SafetyPolicy(), askUser = { answer })
 
     @Test
     fun `tap is scaled from screenshot pixels to display pixels`() = runTest {

@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.Log
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
+import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.ScreenshotSizer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,8 @@ data class AppSettings(
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
+    val confirmRisky: Boolean = true,
+    val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     val handsFree: Boolean = false,
     val speakReplies: Boolean = true,
 ) {
@@ -42,6 +45,8 @@ data class AppSettings(
     )
 
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
+
+    fun riskGate(): RiskGate? = if (confirmRisky) RiskGate(RiskGate.parse(riskyTerms)) else null
 }
 
 class SettingsStore(context: Context) {
@@ -65,6 +70,8 @@ class SettingsStore(context: Context) {
             .putInt("screenshotLongEdge", s.screenshotLongEdge)
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
+            .putBoolean("confirmRisky", s.confirmRisky)
+            .putString("riskyTerms", s.riskyTerms)
             .putBoolean("handsFree", s.handsFree)
             .putBoolean("speakReplies", s.speakReplies)
             .apply()
@@ -80,6 +87,8 @@ class SettingsStore(context: Context) {
             screenshotLongEdge = prefs.getInt("screenshotLongEdge", d.screenshotLongEdge).coerceIn(640, 2576),
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
+            confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
+            riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!,
             handsFree = prefs.getBoolean("handsFree", d.handsFree),
             speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
         )
