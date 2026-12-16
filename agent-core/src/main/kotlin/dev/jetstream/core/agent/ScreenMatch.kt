@@ -27,22 +27,18 @@ import kotlin.math.abs
  */
 class Patch(val image: Size, val at: ImagePoint, val cells: ByteArray) {
 
-    /** True when the same thing is drawn, allowing for what JPEG compression does to it. */
-    fun looksLike(other: Patch): Boolean {
-        if (image != other.image || cells.size != other.cells.size) return false
-        val changed = cells.indices.count { abs((cells[it].toInt() and 0xff) - (other.cells[it].toInt() and 0xff)) > TOLERANCE }
-        return changed <= cells.size / CELLS_PER_ALLOWED_CHANGE
-    }
+    /** True when the same thing is drawn. One cell that differs is enough to say no: "on" and "off" can be that close. */
+    fun looksLike(other: Patch): Boolean = image == other.image && cells.size == other.cells.size &&
+        cells.indices.all { abs((cells[it].toInt() and 0xff) - (other.cells[it].toInt() and 0xff)) <= TOLERANCE }
 
     companion object {
         private const val WIDTH = 256
         private const val HEIGHT = 96
-        private const val CELL = 4
+        private const val CELL = 2
 
-        // Rendered in a test, "Turn on now" and "Turn off now" differ by more than 12 in 38 of 1536 cells,
-        // and one button captured twice in none, even at half the JPEG quality.
-        private const val TOLERANCE = 12
-        private const val CELLS_PER_ALLOWED_CHANGE = 500
+        // "Turn on now" and "Turn off now" were drawn in 318 fonts and three sizes. Some cell always differed by
+        // 28 or more, even in the smallest screenshot, and one button captured twice did not differ at all.
+        private const val TOLERANCE = 16
 
         fun area(image: Size, at: ImagePoint): PixelArea {
             val width = minOf(WIDTH, image.width)

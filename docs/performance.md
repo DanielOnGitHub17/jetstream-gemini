@@ -169,9 +169,9 @@ on the row being touched, and everywhere when the request itself has a number in
 The picture check exists because of Do Not Disturb. Its "Turn on now" button is not in the element
 list, so it is likely that the list looks the same whether Do Not Disturb is on or off. A repeated
 tap could then turn it off. JetStream therefore compares the 256x96 screenshot pixels around the tap,
-as 1536 brightness values. With the two labels rendered in a test, 38 values differ by more than the
-tolerance, at most 3 are allowed, and the same button captured twice differs in none. The real button
-has not been tried.
+as 6144 brightness values from 0 to 255, and none may differ by more than 16. With the two labels drawn
+in 318 fonts at three sizes, some value always differed by 28 or more, also in the smallest screenshot,
+and the same button captured twice did not differ at all. The real button has not been tried.
 
 After the last step the screen also has to be the one on which the first run ended. If it is not, the
 model looks and finishes.

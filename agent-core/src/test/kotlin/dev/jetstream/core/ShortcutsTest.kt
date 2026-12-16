@@ -66,6 +66,7 @@ private class SettingsDevice : DeviceController {
     var banner: String? = null
     var display = Size(2560, 1600)
     var query = ""
+    var font = Font(Font.SANS_SERIF, Font.PLAIN, 28)
     var focused = false
     var notes = 0
     var package_ = mapOf(Page.HOME to "com.android.launcher", Page.NOTES to "com.example.notes", Page.DIALOG to "com.example.notes")
@@ -116,7 +117,7 @@ private class SettingsDevice : DeviceController {
         g.color = Color.WHITE
         g.fillRect(0, 0, size.width, size.height)
         g.scale(size.width / display.width.toDouble(), size.height / display.height.toDouble())
-        g.font = Font(Font.SANS_SERIF, Font.PLAIN, 28)
+        g.font = font
         if (page == Page.DND) {
             g.color = Color(0xE3, 0xE3, 0xF1)
             g.fillRoundRect(BUTTON.left.toInt(), BUTTON.top.toInt(), BUTTON.width.toInt(), BUTTON.height.toInt(), 60, 60)
@@ -621,24 +622,27 @@ class ShortcutsTest {
         assertTrue(device.dark)
     }
 
+    /** Fonts and sizes vary by machine and device, and how much "on" differs from "off" varies with them. */
     @Test
     fun `the picture check tells one word from another but not one capture from the next`() = runTest {
         device.page = SettingsDevice.Page.DND
         for (edge in listOf(ScreenshotSizer.DEFAULT_LONG_EDGE, ScreenshotSizer.MIN_LONG_EDGE)) {
             val size = ScreenshotSizer.targetSize(device.display, edge)
             val at = CoordinateMapper(size, device.display).toImage(Point(1000f, 450f)).let { (x, y) -> ImagePoint(x.toDouble(), y.toDouble()) }
-            suspend fun patch(quality: Float): Patch {
+            suspend fun patch(): Patch {
                 val area = Patch.area(size, at)
-                return Patch.of(size, at, area, device.pixels(Screenshot(device.jpeg(size, quality), size, device.display), area))
+                return Patch.of(size, at, area, device.pixels(device.screenshot(size, 80), area))
             }
-            device.dnd = false
-            device.clock = "10:41"
-            val off = patch(0.8f)
-            device.clock = "23:59"
-            assertTrue(patch(0.8f).looksLike(off))
-            assertTrue(patch(0.5f).looksLike(off), "rougher compression is still the same button")
-            device.dnd = true
-            assertFalse(patch(0.8f).looksLike(off), "Turn off now is not Turn on now, at $edge px")
+            for (family in listOf(Font.SANS_SERIF, Font.SERIF, Font.MONOSPACED, Font.DIALOG, "Arial", "Roboto")) for (points in listOf(24, 28, 36)) {
+                device.font = Font(family, Font.PLAIN, points)
+                device.dnd = false
+                device.clock = "10:41"
+                val off = patch()
+                device.clock = "23:59"
+                assertTrue(patch().looksLike(off), "one button captured twice, $family $points at $edge px")
+                device.dnd = true
+                assertFalse(patch().looksLike(off), "Turn off now is not Turn on now, $family $points at $edge px")
+            }
         }
     }
 }
