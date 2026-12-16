@@ -38,6 +38,19 @@ enum class SpeedProfile(
     ECONOMY("Economy", "Haiku 5.5. About a twentieth of the price and quick per step, but it sometimes stops before the job is done.", "claude-haiku-5-5", Effort.LOW, true),
 }
 
+/** How speech heard during a task is told apart from an instruction. */
+enum class SpeechSorting(val label: String, val hint: String) {
+    SMALL_MODEL(
+        "A small model from your provider",
+        "Claude Haiku with an Anthropic key, GPT-6 Luna with an OpenAI key. About 0.6 to 0.8 seconds per sentence.",
+    ),
+    JEV(
+        "Jev, through OpenRouter",
+        "A decision model that answers in about 0.2 seconds. Needs an OpenRouter key saved; without one the small model is used.",
+    ),
+    OFF("Off", "Every sentence heard is passed to the task and interrupts the reply it is waiting for."),
+}
+
 data class AppSettings(
     val engine: Engine = Engine.CLAUDE,
     val provider: Provider = Provider.ANTHROPIC,
@@ -65,6 +78,9 @@ data class AppSettings(
     val speakReplies: Boolean = true,
     /** Off by default: the pill and the app show what JetStream is doing, not what was said or answered. */
     val showText: Boolean = false,
+    val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
+    /** Says "On it" as soon as a spoken request is understood, while the model is still working out the first step. */
+    val acknowledge: Boolean = true,
 ) {
     /** The profile these settings amount to, or null when they were set by hand to something else. */
     val speedProfile: SpeedProfile?
@@ -88,6 +104,8 @@ data class AppSettings(
         stepCap = stepCap,
         strictApprovals = strictApprovals,
         quickThinking = !thinking,
+        // With speech sorted, a real correction interrupts by itself, so nothing is held back while someone talks.
+        speechHoldMs = if (speechSorting == SpeechSorting.OFF) 4000 else 0,
     )
 
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
@@ -136,6 +154,8 @@ class SettingsStore(context: Context) {
             .putBoolean("keepListening", s.keepListening)
             .putBoolean("speakReplies", s.speakReplies)
             .putBoolean("showText", s.showText)
+            .putString("speechSorting", s.speechSorting.name)
+            .putBoolean("acknowledge", s.acknowledge)
             .apply()
     }
 
@@ -162,6 +182,8 @@ class SettingsStore(context: Context) {
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
+            speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),
+            acknowledge = prefs.getBoolean("acknowledge", d.acknowledge),
         )
     }
 

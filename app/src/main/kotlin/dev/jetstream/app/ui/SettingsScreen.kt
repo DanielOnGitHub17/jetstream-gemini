@@ -235,6 +235,29 @@ fun SettingsScreen(
                     )
                     Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
                     Toggle(
+                        "Say \"On it\"",
+                        "Acknowledge a spoken request at once, while the first step is still being worked out.",
+                        settings.acknowledge,
+                    ) { on -> onChange { it.copy(acknowledge = on) } }
+                    Labelled("Tell side talk from instructions", settings.speechSorting.label)
+                    Hint("While a task runs the microphone hears everything. This sorts each sentence: murmurs and talk with other people are dropped, a correction interrupts, anything else is passed on without interrupting. The sentence and the task's checklist are sent to the model that sorts them.")
+                    dev.jetstream.app.settings.SpeechSorting.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.speechSorting == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(speechSorting = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.speechSorting == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
+                    Toggle(
                         "Hands-free",
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
                         settings.handsFree,

@@ -54,6 +54,7 @@ class SelfTestReceiver : BroadcastReceiver() {
                 fastMode = if (intent.hasExtra("fast")) intent.getBooleanExtra("fast", false) else s.fastMode,
                 screenshotLongEdge = intent.getIntExtra("long_edge", s.screenshotLongEdge),
                 instantCommands = if (intent.hasExtra("instant")) intent.getBooleanExtra("instant", true) else s.instantCommands,
+                speechSorting = intent.getStringExtra("sorting")?.let { n -> dev.jetstream.app.settings.SpeechSorting.entries.firstOrNull { it.name.equals(n, true) } } ?: s.speechSorting,
                 showText = if (intent.hasExtra("show_text")) intent.getBooleanExtra("show_text", false) else s.showText,
                 thinking = if (intent.hasExtra("think")) intent.getBooleanExtra("think", false) else s.thinking,
             )
