@@ -152,6 +152,7 @@ class AgentLoopOverHttpTest {
     fun `a stream that just ends is a failure, not a completed task`() = runBlocking {
         responses += 200 to messageStart + text("Half a sent")(0)
         assertIs<AgentOutcome.Failed>(loop().run("Do something"))
+        assertTrue(device.log.isEmpty())
     }
 
     @Test

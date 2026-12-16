@@ -85,7 +85,12 @@ class ClaudeModelSession(
                 }
             }
         }
-        return accumulator.message()
+        return try {
+            accumulator.message()
+        } catch (e: IllegalStateException) {
+            // The connection closed without an error before the final event arrived.
+            throw ModelException(ModelErrorKind.NETWORK, "The connection dropped before Claude finished. Try again.", e)
+        }
     }
 
     private fun request(turn: UserTurn): MessageCreateParams {
