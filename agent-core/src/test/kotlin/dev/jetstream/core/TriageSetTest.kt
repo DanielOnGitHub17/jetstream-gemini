@@ -49,6 +49,9 @@ class TriageSetTest {
         for (row in rows.filter { SpeechKind.IGNORE in it.expect }) {
             when (val hearing = attention(row, null).hear(Utterance(row.said)) { row.moment }) {
                 Hearing.Ignore, is Hearing.Offer, is Hearing.Add -> Unit
+                // A bare "no" pauses the task, and words heard while a question waits go to whoever asked, marked as doubtful.
+                Hearing.Pause -> check(Attention.isObjection(row.said))
+                is Hearing.Answer -> check(!hearing.sure)
                 else -> throw AssertionError("\"${row.said}\" while ${row.moment::class.simpleName}: $hearing")
             }
         }
@@ -60,7 +63,11 @@ class TriageSetTest {
             val kind = row.expect.single()
             val hearing = attention(row) { _, _ -> Verdict(kind) }.hear(Utterance(row.said)) { row.moment }
             val wanted = when (kind) {
-                SpeechKind.IGNORE -> Hearing.Ignore
+                SpeechKind.IGNORE -> when {
+                    row.moment is Moment.Asking && !Triage.isHum(row.said) -> Hearing.Answer(row.said, sure = false)
+                    row.moment is Moment.Working && Attention.isObjection(row.said) -> Hearing.Pause
+                    else -> Hearing.Ignore
+                }
                 SpeechKind.STOP -> Hearing.Stop
                 SpeechKind.PAUSE -> Hearing.Pause
                 SpeechKind.RESUME -> Hearing.Resume

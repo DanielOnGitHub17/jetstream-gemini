@@ -1,0 +1,482 @@
+{
+ "about": "The shape of one real nine-minute session on a tablet: when each phrase ended, how long it was, how it was sorted and what was done with it. Every sentence is rewritten: addresses, names, sites and subjects are made up, and the kind of garbling, the lengths and the pauses are kept. 'judged' is what the small model answered then; 'was' is what the build did; 'want' is what would have been right; 'fix' says what it takes: a rule, joining pieces of one sentence, a better judge, or nothing. 'after_mic_press' marks a phrase said just after the microphone button was pressed, which the build took as meant for it without asking the judge.",
+ "build": "main 37f7e32, on-device recognizer, GPT-6 Luna sorting",
+ "events": [
+  {
+   "end_s": 18.2,
+   "said": "Use my a moral best 2041@example.com sign in",
+   "moment": "idle",
+   "speech_ms": 4473,
+   "session_ms": 6806,
+   "alternatives": 3,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "none",
+   "held_as_cut_short": true,
+   "note": "an email address heard wrong; the rest of the sentence came 8.7 s later"
+  },
+  {
+   "end_s": 26.9,
+   "said": "Does a group",
+   "moment": "idle",
+   "speech_ms": 7073,
+   "session_ms": 8656,
+   "alternatives": 2,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored",
+    "joined"
+   ],
+   "fix": "join",
+   "note": "the end of the sentence above"
+  },
+  {
+   "end_s": 27.0,
+   "no_words": true,
+   "voice": false,
+   "session_ms": 43,
+   "moment": "idle",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 33.3,
+   "said": "You see the email to sign in just sign me",
+   "moment": "idle",
+   "speech_ms": 2590,
+   "session_ms": 5962,
+   "alternatives": 4,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "none",
+   "note": "accepted with a tap; the task began"
+  },
+  {
+   "end_s": 49.6,
+   "said": "No no no no no no no",
+   "moment": "working",
+   "speech_ms": 4501,
+   "session_ms": 7274,
+   "alternatives": 5,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "pause",
+    "stop"
+   ],
+   "fix": "rule",
+   "note": "the task pressed a send button a second later"
+  },
+  {
+   "end_s": 58.1,
+   "said": "Stop",
+   "moment": "working",
+   "speech_ms": 6411,
+   "session_ms": 7849,
+   "alternatives": 2,
+   "judged": null,
+   "was": "stop",
+   "want": [
+    "stop"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 68.4,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 10267,
+   "moment": "idle",
+   "told_didnt_catch": true
+  },
+  {
+   "end_s": 72.0,
+   "said": "They do the sign into my voice assistant",
+   "moment": "idle",
+   "speech_ms": 1951,
+   "session_ms": 3409,
+   "alternatives": 4,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored",
+    "offered",
+    "status"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 78.1,
+   "said": "They got you still listening to us but then it's not doing anything",
+   "moment": "idle",
+   "speech_ms": 3210,
+   "session_ms": 5992,
+   "alternatives": 1,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "status"
+   ],
+   "fix": "rule"
+  },
+  {
+   "end_s": 83.6,
+   "no_words": true,
+   "voice": false,
+   "session_ms": 5505,
+   "moment": "idle",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 97.5,
+   "said": "Is again but that wasn't entertainment and even those teams come out of them struggled this is the email I told you to put",
+   "moment": "idle",
+   "speech_ms": 10203,
+   "session_ms": 13712,
+   "alternatives": 4,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "offered",
+    "status"
+   ],
+   "fix": "judge"
+  },
+  {
+   "end_s": 104.7,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 7093,
+   "moment": "idle",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 213.2,
+   "said": "2041",
+   "moment": "idle",
+   "speech_ms": 3260,
+   "session_ms": 8196,
+   "alternatives": 3,
+   "judged": null,
+   "was": "ignored",
+   "want": [
+    "ignored",
+    "joined"
+   ],
+   "fix": "join"
+  },
+  {
+   "end_s": 216.7,
+   "said": "To message you smile",
+   "moment": "idle",
+   "speech_ms": 1954,
+   "session_ms": 3458,
+   "alternatives": 3,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 224.0,
+   "said": "Send this signed up for the cloud credits from why to builder school and I'm here to hear back",
+   "moment": "idle",
+   "speech_ms": 5791,
+   "session_ms": 7287,
+   "alternatives": 3,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 226.9,
+   "said": "This email address",
+   "moment": "idle",
+   "speech_ms": 1861,
+   "session_ms": 2833,
+   "alternatives": 1,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored",
+    "joined"
+   ],
+   "fix": "join"
+  },
+  {
+   "end_s": 234.3,
+   "said": "At uniexample.com there are multiple accounts my Gmail so you need to go to the right account",
+   "moment": "idle",
+   "speech_ms": 5785,
+   "session_ms": 7308,
+   "alternatives": 3,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "judge"
+  },
+  {
+   "end_s": 239.7,
+   "said": "How to play a different kind of volleyball singing",
+   "moment": "idle",
+   "speech_ms": 3853,
+   "session_ms": 5379,
+   "alternatives": 3,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "note": "reads like another voice or a broadcast"
+  },
+  {
+   "end_s": 244.3,
+   "said": "I just several drivers back pain that you believe because",
+   "moment": "idle",
+   "speech_ms": 3022,
+   "session_ms": 4550,
+   "alternatives": 3,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "held_as_cut_short": true
+  },
+  {
+   "end_s": 275.9,
+   "said": "So I want you to email this man",
+   "moment": "idle",
+   "speech_ms": 1957,
+   "session_ms": 5380,
+   "alternatives": 1,
+   "judged": null,
+   "was": "request",
+   "want": [
+    "request"
+   ],
+   "fix": "none",
+   "after_mic_press": true
+  },
+  {
+   "end_s": 294.1,
+   "said": "Email using the similar address email address 2041@example.com and copy email are at you zero dot com",
+   "moment": "asking",
+   "speech_ms": 6648,
+   "session_ms": 10491,
+   "alternatives": 4,
+   "judged": "answer",
+   "was": "answer",
+   "want": [
+    "answer"
+   ],
+   "fix": "none",
+   "note": "two addresses, both heard wrong"
+  },
+  {
+   "end_s": 306.1,
+   "said": "My Gmail app you see what I'm saying",
+   "moment": "asking",
+   "speech_ms": 1325,
+   "session_ms": 2786,
+   "alternatives": 1,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "answer"
+   ],
+   "fix": "rule",
+   "held_as_cut_short": true
+  },
+  {
+   "end_s": 314.4,
+   "said": "We recently not what volleyball like you structured the email listing",
+   "moment": "asking",
+   "speech_ms": 5140,
+   "session_ms": 7236,
+   "alternatives": 4,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "answer"
+   ],
+   "fix": "rule"
+  },
+  {
+   "end_s": 321.3,
+   "said": "Why see cloud why is it builders cloud credit",
+   "moment": "asking",
+   "speech_ms": 4502,
+   "session_ms": 5981,
+   "alternatives": 4,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "answer"
+   ],
+   "fix": "rule"
+  },
+  {
+   "end_s": 327.6,
+   "no_words": true,
+   "voice": false,
+   "session_ms": 5377,
+   "moment": "asking",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 344.2,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 9984,
+   "moment": "asking",
+   "told_didnt_catch": true
+  },
+  {
+   "end_s": 357.7,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 12594,
+   "moment": "asking",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 368.7,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 10110,
+   "moment": "asking",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 379.9,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 10018,
+   "moment": "asking",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 390.2,
+   "no_words": true,
+   "voice": true,
+   "session_ms": 9317,
+   "moment": "asking",
+   "told_didnt_catch": false
+  },
+  {
+   "end_s": 407.7,
+   "said": "I send email rob bots at",
+   "moment": "idle",
+   "speech_ms": 4511,
+   "session_ms": 6565,
+   "alternatives": 4,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "joined",
+    "offered",
+    "request"
+   ],
+   "fix": "join",
+   "held_as_cut_short": true,
+   "note": "the rest came 9.2 s later, after the 4 s window"
+  },
+  {
+   "end_s": 416.9,
+   "said": "41@example.com the copy address is a moon able are at you see are a dot com",
+   "moment": "idle",
+   "speech_ms": 7695,
+   "session_ms": 9189,
+   "alternatives": 5,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request",
+    "joined"
+   ],
+   "fix": "join"
+  },
+  {
+   "end_s": 423.0,
+   "said": "The email don't write it word for what you have to restructure it because you're an ear",
+   "moment": "idle",
+   "speech_ms": 4500,
+   "session_ms": 6028,
+   "alternatives": 4,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 436.8,
+   "said": "Search for cloud and why is it builders credits with why is this from cloud currencies with why zed builder school because I'm a recipient of white status of school and we are yet to hear back",
+   "moment": "idle",
+   "speech_ms": 12196,
+   "session_ms": 13740,
+   "alternatives": 4,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "none"
+  },
+  {
+   "end_s": 444.8,
+   "said": "Don't search anything just email",
+   "moment": "idle",
+   "speech_ms": 6410,
+   "session_ms": 7925,
+   "alternatives": 1,
+   "judged": "request",
+   "was": "request",
+   "want": [
+    "request"
+   ],
+   "fix": "none",
+   "note": "then its question waited 94 s with no listening in the log"
+  },
+  {
+   "end_s": 550.5,
+   "said": "Shut up",
+   "moment": "speaking",
+   "speech_ms": 1938,
+   "session_ms": 3476,
+   "alternatives": 2,
+   "judged": null,
+   "was": "request",
+   "want": [
+    "quiet"
+   ],
+   "fix": "rule",
+   "note": "it was speaking; this was sent to the model as a new request",
+   "after_mic_press": true
+  }
+ ]
+}

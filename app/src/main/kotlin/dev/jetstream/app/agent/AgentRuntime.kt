@@ -500,6 +500,7 @@ class AgentRuntime(
         // What people say near an open microphone does not belong in the log of a build that someone uses.
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
         Log.i(TAG, "heard: ${hearing.label}$sorted, voice ${utterance.match?.name?.lowercase() ?: "not checked"}: $words")
+        if (hearing != Hearing.Status) heardBefore = said
         clearSpeech()
         // Offered words may still be accepted with a tap, and then the reply that is waiting is theirs.
         if (hearing !is Hearing.Start && hearing !is Hearing.Offer) discardAhead()
@@ -525,8 +526,14 @@ class AgentRuntime(
             is Hearing.Offer -> offer(hearing.text)
             is Hearing.Answer -> {
                 append(Speaker.USER, hearing.text)
-                question?.complete(hearing.text)
+                question?.complete(if (hearing.sure) hearing.text else MAYBE_NO_ANSWER + hearing.text)
             }
+            Hearing.Quiet -> {
+                muted = true
+                quiet()
+                setStatus("Quiet until you turn Speak replies on again.")
+            }
+            Hearing.Status -> showAnswer(statusLine(), STATUS_SHOWN_MS)
             Hearing.Allow -> confirmation?.complete(true)
             Hearing.Deny -> confirmation?.complete(false)
             Hearing.TapNeeded -> mutableState.update { it.copy(status = "Tap Allow or Deny. ${it.confirming.orEmpty()}") }
@@ -539,6 +546,22 @@ class AgentRuntime(
                 say(hearing.answer)
             }
         }
+    }
+
+    /** Told to be quiet: nothing is spoken again until the app is restarted or Speak replies is switched on anew. */
+    @Volatile
+    private var muted = false
+    private var heardBefore: String? = null
+
+    private fun statusLine(): String {
+        val heard = heardBefore?.let { "Last heard: \"${it.take(HEARD_SHOWN)}\". " }.orEmpty()
+        val waiting = when (val now = moment()) {
+            is Moment.Asking -> "Waiting for your answer to: ${now.question}"
+            is Moment.Working -> "Working on: ${now.request.take(HEARD_SHOWN)}"
+            is Moment.Confirming -> "Waiting for Allow or Deny."
+            Moment.Idle -> mutableState.value.offer?.let { "Tap Yes if that was for me." } ?: "Listening. Waiting for a request."
+        }
+        return heard + waiting
     }
 
     private fun pass(agent: AgentLoop?, text: String, interrupt: Boolean) {
@@ -846,7 +869,7 @@ class AgentRuntime(
             it.say(text)
             return
         }
-        if (!settings.settings.value.speakReplies) return
+        if (!settings.settings.value.speakReplies || muted) return
         speeches++
         speakingAloud.value = true
         try {
@@ -1240,6 +1263,8 @@ class AgentRuntime(
         private const val NOT_CAUGHT_MS = 2500L
         private const val UNSURE_BELOW = 0.6f
         private const val HEARD_SHOWN = 120
+        const val STATUS_SHOWN_MS = 8_000L
+        const val MAYBE_NO_ANSWER = "(Heard while your question waited, and it may not be an answer to it.) "
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160
