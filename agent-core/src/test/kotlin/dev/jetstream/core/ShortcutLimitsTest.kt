@@ -23,6 +23,7 @@ import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.gesture.Point
+import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.Size
 import dev.jetstream.core.tools.ToolCall
@@ -331,6 +332,16 @@ class ShortcutLimitsTest {
     }
 
     @Test
+    fun `a last step that leads somewhere else is not reported as done`() = runTest {
+        learnToSend()
+        device.onTap = { page = if (page == 0) 1 else 9 }
+        val model = ask("send the report", says("It could not be sent."))
+        assertEquals(2, device.taps.size)
+        assertEquals(1, model.received.size)
+        assertEquals(0, shortcuts.count.value)
+    }
+
+    @Test
     fun `asking first before sending is not skipped by what was learned without it`() = runTest {
         learnToSend()
         val strict = AgentConfig(strictApprovals = true)
@@ -447,5 +458,37 @@ class ShortcutLimitsTest {
         assertIs<AgentOutcome.Failed>(loop.run("send the report"))
         assertIs<AgentOutcome.Completed>(loop.run("send the report"))
         assertNotSaved("did not finish")
+    }
+
+    @Test
+    fun `an allowed risky step is not saved, and a refused one ends the repeat`() = runTest {
+        var dark = false
+        device.tree = {
+            if (device.app == "com.android.settings") listOf(row("Dark theme", 100f, dark))
+            else listOf(row("Draft ${"x".repeat(page)}", 20f), row("Delete", 200f))
+        }
+        device.onTap = { if (device.app == "com.android.settings") dark = !dark else page++ }
+        device.onSettings = { device.app = "com.android.settings" }
+        val request = "delete the draft and turn on dark theme"
+        val rest = turn(call("open_settings", "page" to "display"), toggle("Dark theme", true), finish("Both are done."))
+        suspend fun run(gate: RiskGate?, allow: Boolean, vararg replies: ModelTurn): Model {
+            events.clear()
+            device.taps.clear()
+            device.app = "com.example.app"
+            page = 0
+            dark = false
+            return Model(replies.toList()).also {
+                AgentLoop(device, it, riskGate = gate, confirm = { allow }, shortcuts = shortcuts) { e -> events += e }.run(request)
+            }
+        }
+        run(RiskGate(), allow = true, turn(label("Delete")), rest)
+        assertEquals(1, page)
+        assertNotSaved("asked to allow")
+
+        run(null, allow = false, turn(label("Delete")), rest)
+        assertSaved()
+        assertEquals(1, run(RiskGate(), allow = false, says("I left the draft alone.")).received.size)
+        assertEquals(0, page)
+        assertFalse(dark, "nothing after the refused step was done")
     }
 }
