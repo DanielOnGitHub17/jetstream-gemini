@@ -38,6 +38,19 @@ enum class SpeedProfile(
     ECONOMY("Economy", "Haiku 5.5. About a twentieth of the price and quick per step, but it sometimes stops before the job is done.", "claude-haiku-5-5", Effort.LOW, true),
 }
 
+/** What listens and talks. */
+enum class VoiceEngine(val label: String, val hint: String) {
+    ANDROID(
+        "Android's own",
+        "The speech recognizer and voice on this device. Words are turned into text before the model sees them.",
+    ),
+    GPT_LIVE(
+        "GPT-Live (OpenAI)",
+        "Your voice goes straight into a speech model that answers in speech and passes requests on. While it is on, " +
+            "everything the microphone hears is sent to OpenAI. Needs an OpenAI key saved; billed by the minute to that key.",
+    ),
+}
+
 /** How speech heard during a task is told apart from an instruction. */
 enum class SpeechSorting(val label: String, val hint: String) {
     SMALL_MODEL(
@@ -81,6 +94,7 @@ data class AppSettings(
     val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
     /** Says "On it" as soon as a spoken request is understood, while the model is still working out the first step. */
     val acknowledge: Boolean = true,
+    val voiceEngine: VoiceEngine = VoiceEngine.ANDROID,
 ) {
     /** The profile these settings amount to, or null when they were set by hand to something else. */
     val speedProfile: SpeedProfile?
@@ -156,6 +170,7 @@ class SettingsStore(context: Context) {
             .putBoolean("showText", s.showText)
             .putString("speechSorting", s.speechSorting.name)
             .putBoolean("acknowledge", s.acknowledge)
+            .putString("voiceEngine", s.voiceEngine.name)
             .apply()
     }
 
@@ -184,6 +199,7 @@ class SettingsStore(context: Context) {
             showText = prefs.getBoolean("showText", d.showText),
             speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),
             acknowledge = prefs.getBoolean("acknowledge", d.acknowledge),
+            voiceEngine = runCatching { VoiceEngine.valueOf(prefs.getString("voiceEngine", d.voiceEngine.name)!!) }.getOrDefault(d.voiceEngine),
         )
     }
 

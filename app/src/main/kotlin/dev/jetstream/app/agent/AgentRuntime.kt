@@ -9,6 +9,8 @@ import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SettingsStore
+import dev.jetstream.app.settings.VoiceEngine
+import dev.jetstream.app.voice.LiveVoice
 import dev.jetstream.app.voice.VoiceInput
 import dev.jetstream.app.voice.VoiceOutput
 import dev.jetstream.core.agent.AgentEvent
@@ -128,6 +130,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var demoVoicePending = false
     private var triage: Triage? = null
     private var request = ""
+    private var live: LiveVoice? = null
 
     init {
         scope.launch {
@@ -170,7 +173,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
         if (current.instantCommands && LocalCommands.parse(message) != null) startLocal(device, current, message)
         else {
-            if (spoken && current.acknowledge) scope.launch { say(ACKNOWLEDGEMENT) }
+            // GPT-Live says its own "on it" as it hands the request over.
+            if (spoken && current.acknowledge && live == null) scope.launch { say(ACKNOWLEDGEMENT) }
             startModel(device, current, message)
         }
     }
@@ -297,7 +301,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             // With nothing running, stop, wait and go on are not requests to start something.
             when {
                 answering || SpokenCommand.of(said) == null -> submit(said, spoken = true)
-                SpokenCommand.of(said) == SpokenCommand.STOP -> stop()
+                SpokenCommand.of(said) == SpokenCommand.STOP -> stop(endVoice = false)
             }
             agent?.userSpeaking(false)
             return
@@ -308,7 +312,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             val result = agent.heard(said)
             Log.i(TAG, "heard mid-task: \"$said\" -> ${result.name.lowercase()}")
             when (result) {
-                Heard.STOPPED -> stop()
+                Heard.STOPPED -> stop(endVoice = false)
                 Heard.PAUSED -> Unit
                 Heard.RESUMED -> setStatus("Going on")
                 Heard.DELIVERED -> setStatus("Heard: \"$said\"")
@@ -328,7 +332,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             if (verdict.kind != SpeechKind.IGNORE) append(Speaker.USER, said)
             when (verdict.kind) {
                 SpeechKind.IGNORE -> Unit
-                SpeechKind.STOP -> stop()
+                SpeechKind.STOP -> stop(endVoice = false)
                 SpeechKind.PAUSE -> agent.pause()
                 SpeechKind.RESUME -> if (agent.isPaused) agent.resume()
                 SpeechKind.QUESTION -> verdict.answer?.let {
@@ -356,7 +360,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
-    fun stop() {
+    fun stop(endVoice: Boolean = true) {
+        if (endVoice) live?.stop()
         voiceArmed = false
         duplex?.cancel()
         listening?.cancel()
@@ -390,6 +395,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     fun micPressed() {
+        if (live != null) {
+            live?.stop()
+            return
+        }
+        if (settings.settings.value.voiceEngine == VoiceEngine.GPT_LIVE) {
+            startLive()
+            return
+        }
         if (duplex?.isActive == true) {
             voiceArmed = false
             duplex?.cancel()
@@ -448,7 +461,47 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
+    /** Opens a GPT-Live session, which then listens until the mic is pressed again or STOP is. */
+    fun startLive(): LiveVoice? {
+        live?.let { return it }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            fail("Allow the microphone in the JetStream app to talk to it.")
+            return null
+        }
+        val key = settings.apiKey(Provider.OPENAI)
+        if (key == null) {
+            fail("GPT-Live needs an OpenAI key. Add one in Settings, or switch the voice engine back to Android's own.")
+            return null
+        }
+        voiceOut.stop()
+        warmUp()
+        val session = LiveVoice(
+            key,
+            onRequest = { said ->
+                scope.launch {
+                    heardAt = SystemClock.elapsedRealtime()
+                    speechFinal(said)
+                }
+            },
+            onError = { message -> scope.launch { fail(message) } },
+            onClosed = {
+                scope.launch {
+                    live = null
+                    mutableState.update { it.copy(hearing = false, status = if (it.busy) it.status else "") }
+                }
+            },
+        )
+        live = session
+        mutableState.update { it.copy(hearing = true, status = if (it.busy) it.status else "Listening…") }
+        session.start()
+        return session
+    }
+
     private suspend fun say(text: String) {
+        live?.let {
+            it.say(text)
+            return
+        }
         if (!settings.settings.value.speakReplies) return
         speakingAloud.value = true
         try {

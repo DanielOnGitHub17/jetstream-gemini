@@ -279,6 +279,23 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Labelled("Voice engine", settings.voiceEngine.label)
+                    dev.jetstream.app.settings.VoiceEngine.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.voiceEngine == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(voiceEngine = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.voiceEngine == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
                     Toggle(
                         "Hands-free",
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",

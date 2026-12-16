@@ -31,3 +31,9 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// Talks to the real GPT-Live service with a recorded request; see GptLiveProbe.kt. Not part of any build or test run.
+tasks.register<JavaExec>("liveProbe") {
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("dev.jetstream.core.probe.GptLiveProbeKt")
+}
