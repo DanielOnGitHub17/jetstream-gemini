@@ -2,6 +2,7 @@ package dev.jetstream.app.service
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.jetstream.core.device.UiElement
@@ -9,7 +10,17 @@ import dev.jetstream.core.gesture.Bounds
 
 class UiTreeReader(private val service: AccessibilityService) {
 
+    /**
+     * The service only subscribes to window events, so the framework's node cache is never told
+     * when content inside a window changes and would keep serving the old tree: a toggled switch
+     * still off, a scrolled list still at the top.
+     */
+    private fun dropStaleNodes() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
+    }
+
     fun read(): List<UiElement> {
+        dropStaleNodes()
         val out = ArrayList<UiElement>()
         val roots = service.windows
             .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
@@ -27,12 +38,14 @@ class UiTreeReader(private val service: AccessibilityService) {
     }
 
     fun focusedInput(): AccessibilityNodeInfo? {
+        dropStaleNodes()
         service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { return it }
         return service.windows.firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<UiElement>, depth: Int) {
         if (out.size >= MAX_ELEMENTS || depth > MAX_DEPTH) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !node.refresh()) return
         if (node.isVisibleToUser) toElement(node)?.let(out::add)
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue

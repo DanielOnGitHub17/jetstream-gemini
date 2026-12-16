@@ -1,0 +1,87 @@
+# Pixel Tablet emulator, Android 17, debug build. The scripted plan demo ("turn on dark theme, turn on
+# Do Not Disturb, and turn on auto-rotate") with the model replaced by a fixed script. The emulator has
+# no microphone, so every "spoken" sentence below was played through the debug hook, which enters the
+# app at the same three calls the speech recognizer makes (speech began, partial text, final text).
+# Nobody spoke and nothing was recognised from audio.
+
+# 1. The demo from the app's own "Run the plan demo" button, with its built-in simulated interruption.
+#    Before: dark theme off, Do Not Disturb off, auto-rotate on. After: dark theme on (cmd uimode night
+#    reported "yes"), Do Not Disturb still off (zen_mode 0), auto-rotate untouched.
+
+I JetStream: plan: ▸ Turn on dark theme | ○ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed quick_settings.
+I JetStream: press_key -> Pressed home.
+I JetStream: open_app -> Opened Settings.
+I JetStream: tap -> Done.
+I JetStream: type_text -> Typed.
+I JetStream: wait -> Waited 800 ms.
+I JetStream: tap -> Done.
+I JetStream: wait -> Waited 800 ms.
+I JetStream: plan: ✓ Turn on dark theme | ○ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed back.
+I JetStream: press_key -> Pressed home.
+I JetStream: plan: ✓ Turn on dark theme | ▸ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed quick_settings.
+I JetStream: simulated speech: "Okay, don't change that one." over 1200 ms
+I JetStream: holding the next step while the user is speaking
+I JetStream: heard mid-task: "Okay, don't change that one." -> delivered
+I JetStream: plan: ✓ Turn on dark theme | – Turn on Do Not Disturb | ✓ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed home.
+I JetStream: task ended: Completed
+I JetStream: text-to-speech ready
+I JetStream: speech started (jetstream-0)
+
+# 2. Hold while speaking, and the rest of a batch skipped. A three-second remark that is not a
+#    correction ("what do you want for dinner tonight") starts while a batch is running: the next
+#    action waits, is skipped when the sentence ends, and is sent again because nothing changed.
+I JetStream: debug demo PLAN started=true
+I JetStream: plan: ▸ Turn on dark theme | ○ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: simulated speech: "what do you want for dinner tonight" over 3000 ms
+I JetStream: holding the next step while the user is speaking
+I JetStream: press_key -> not run: the user spoke first
+I JetStream: heard mid-task: "what do you want for dinner tonight" -> delivered
+I JetStream: press_key -> Pressed quick_settings.
+I JetStream: press_key -> Pressed home.
+I JetStream: open_app -> Opened Settings.
+I JetStream: tap -> Done.
+
+# 3. Cancel and resend. A short correction lands while the reply is still on its way: the reply is
+#    discarded and the same turn goes out again with the sentence added. Said during the first goal,
+#    so "that one" is dark theme, which is skipped; the other two then run for real.
+I JetStream: debug demo PLAN started=true
+I JetStream: simulated speech: "okay do not change that one" over 300 ms
+I JetStream: the user spoke while the reply was on its way: reply discarded, turn sent again with what they said
+I JetStream: holding the next step while the user is speaking
+I JetStream: heard mid-task: "okay do not change that one" -> delivered
+I JetStream: plan: – Turn on dark theme | ▸ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed quick_settings.
+I JetStream: tap -> Done.
+I JetStream: plan: – Turn on dark theme | ✓ Turn on Do Not Disturb | ✓ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+
+# 4. Wait, go on, stop. Seven seconds pass between "wait" and "go on" with no action; after "stop"
+#    nothing further happens.
+I JetStream: debug demo PLAN started=true
+I JetStream: plan: ▸ Turn on dark theme | ○ Turn on Do Not Disturb | ○ Turn on auto-rotate
+I JetStream: update_plan -> Plan shown to the user.
+I JetStream: press_key -> Pressed quick_settings.
+I JetStream: simulated speech: "wait" over 300 ms
+I JetStream: holding the next step while the user is speaking
+I JetStream: paused by voice
+I JetStream: heard mid-task: "wait" -> paused
+I JetStream: simulated speech: "go on" over 300 ms
+I JetStream: holding the next step while the user is speaking
+I JetStream: resumed by voice
+I JetStream: press_key -> Pressed home.
+I JetStream: heard mid-task: "go on" -> resumed
+I JetStream: open_app -> Opened Settings.
+I JetStream: tap -> Done.
+I JetStream: simulated speech: "stop" over 300 ms
+I JetStream: heard mid-task: "stop" -> stopped
+I JetStream: text-to-speech ready

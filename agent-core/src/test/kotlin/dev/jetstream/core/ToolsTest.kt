@@ -117,7 +117,7 @@ class ToolsTest {
             assertTrue(schema.keys.none { it in setOf("minimum", "maximum", "minLength", "maxLength", "minItems") }, path)
         }
         ToolCatalog.all.forEach { check(it.name, it.inputSchema) }
-        assertEquals(13, ToolCatalog.names.size)
+        assertEquals(14, ToolCatalog.names.size)
         assertEquals(ToolCatalog.all.size, ToolCatalog.names.size)
     }
 

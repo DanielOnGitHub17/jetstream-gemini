@@ -105,7 +105,7 @@ class ClaudeModelSessionTest {
         assertTrue("untrusted" in body["system"][0]["text"].asText())
 
         val tools = body["tools"]
-        assertEquals(13, tools.size())
+        assertEquals(14, tools.size())
         tools.forEach { tool ->
             assertTrue(tool["strict"].asBoolean(), tool["name"].asText())
             assertEquals("object", tool["input_schema"]["type"].asText())
@@ -173,10 +173,10 @@ class ClaudeModelSessionTest {
         assertEquals("sig-abc", assistant[0]["signature"].asText())
         assertEquals("Settings", assistant[2]["input"]["name"].asText())
         val results = messages[2]["content"]
-        assertEquals(listOf("tool_result", "tool_result", "text"), results.map { it["type"].asText() })
+        assertEquals(listOf("tool_result", "tool_result", "image", "text"), results.map { it["type"].asText() })
         assertEquals("toolu_2", results[1]["tool_use_id"].asText())
         assertTrue(results[1]["is_error"].asBoolean())
-        assertEquals(listOf("text", "image"), results[1]["content"].map { it["type"].asText() })
+        assertEquals(listOf("text"), results[1]["content"].map { it["type"].asText() }, "the API rejects an image inside a failed result")
     }
 
     @Test

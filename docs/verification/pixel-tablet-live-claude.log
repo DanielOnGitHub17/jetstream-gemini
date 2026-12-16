@@ -1,0 +1,48 @@
+# Pixel Tablet emulator, Android 17, debug build, the real Claude API (claude-fable-5-2, low effort).
+# Requests were sent with the debug hook as if typed; the mid-task sentence was played through the
+# speech path by the debug hook, because the emulator has no microphone. Costs are the app's own
+# estimates from list prices, about $0.35 across the four runs.
+
+# 0. The first attempt. The first request was accepted; the second was rejected because a screenshot
+#    had been attached to a tool result marked as failed (the action skipped when the user spoke).
+#    Fixed in ClaudeModelSession: images on failed results are now sent beside the result.
+22:47:15.456 I JetStream: debug request: turn on dark theme
+22:47:22.933 I JetStream: simulated speech: "Actually, leave dark theme off. Turn on Do Not Disturb instead." over 1500 ms
+22:47:24.385 I JetStream: holding the next step while the user is speaking
+22:47:24.438 I JetStream: press_key -> not run: the user spoke first
+22:47:24.439 I JetStream: heard mid-task: "Actually, leave dark theme off. Turn on Do Not Disturb instead." -> delivered
+22:47:25.548 I JetStream: task ended: Failed, The request was rejected: messages.2.content.0.tool_result: all content must be type `text` if `is_error` is true
+22:47:25.549 I JetStream: usage: Used 6.7k input tokens and 51 output, about $0.07. Estimate only.
+
+# 1. After the fix: "turn on dark theme", corrected by voice seven seconds in. Claude had opened Quick
+#    Settings; its next reply was discarded and re-sent with the sentence. Afterwards dark theme was
+#    still off (cmd uimode night: no) and Do Not Disturb was on (zen_mode 1).
+22:48:33.533 I JetStream: debug request: turn on dark theme
+22:48:38.648 I JetStream: press_key -> Pressed quick_settings.
+22:48:41.102 I JetStream: simulated speech: "Actually, leave dark theme off. Turn on Do Not Disturb instead." over 1500 ms
+22:48:42.633 I JetStream: heard mid-task: "Actually, leave dark theme off. Turn on Do Not Disturb instead." -> delivered
+22:48:42.634 I JetStream: the user spoke while the reply was on its way: reply discarded, turn sent again with what they said
+22:48:45.115 I JetStream: tap -> Done.
+22:48:47.831 I JetStream: tap -> Done.
+22:48:50.060 I JetStream: task ended: Completed
+22:48:50.061 I JetStream: usage: Used 40.3k input tokens (29.9k from cache) and 297 output, about $0.12. Estimate only.
+22:48:51.063 I JetStream: text-to-speech ready
+22:48:51.255 I JetStream: speech started (jetstream-0)
+
+# 2. "turn on dark theme" with no interruption, same conversation. Afterwards cmd uimode night: yes.
+22:49:07.385 I JetStream: debug request: turn on dark theme
+22:49:10.540 I JetStream: open_app -> Opened Settings.
+22:49:13.328 I JetStream: tap -> Done.
+22:49:17.179 I JetStream: tap -> Done.
+22:49:20.612 I JetStream: wait -> Waited 800 ms.
+22:49:22.628 I JetStream: task ended: Completed
+22:49:22.628 I JetStream: usage: Used 97.1k input tokens (86.7k from cache) and 310 output, about $0.13. Estimate only.
+22:49:22.705 I JetStream: speech started (jetstream-1)
+
+# 3. The same request again. No action taken; the reply was "Dark theme is already on, so I've left
+#    it as it is." This was the same conversation as run 2, so Claude may have known from the history
+#    as much as from the screen.
+22:49:25.366 I JetStream: debug request: turn on dark theme
+22:49:27.041 I JetStream: task ended: Completed
+22:49:27.041 I JetStream: usage: Used 25.6k input tokens (23.4k from cache) and 20 output, about $0.03. Estimate only.
+22:49:27.153 I JetStream: speech started (jetstream-2)

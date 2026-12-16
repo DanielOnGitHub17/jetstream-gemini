@@ -13,6 +13,8 @@ data class AgentConfig(
     val stepCap: Int = 40,
     val settleMs: Long = 600,
     val maxElements: Int = 60,
+    /** How long the loop holds off the next action while the user is in the middle of saying something. */
+    val speechHoldMs: Long = 4000,
 ) {
     init {
         require(stepCap in 1..200) { "stepCap must be between 1 and 200" }

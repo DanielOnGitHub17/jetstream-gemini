@@ -34,6 +34,7 @@ data class AppSettings(
     val confirmRisky: Boolean = true,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     val handsFree: Boolean = false,
+    val keepListening: Boolean = true,
     val speakReplies: Boolean = true,
 ) {
     fun agentConfig() = AgentConfig(
@@ -73,6 +74,7 @@ class SettingsStore(context: Context) {
             .putBoolean("confirmRisky", s.confirmRisky)
             .putString("riskyTerms", s.riskyTerms)
             .putBoolean("handsFree", s.handsFree)
+            .putBoolean("keepListening", s.keepListening)
             .putBoolean("speakReplies", s.speakReplies)
             .apply()
     }
@@ -90,6 +92,7 @@ class SettingsStore(context: Context) {
             confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!,
             handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
         )
     }

@@ -1,5 +1,7 @@
 package dev.jetstream.core.tools
 
+import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.screen.Size
 
@@ -56,10 +58,20 @@ class ToolInputParser(private val image: Size) {
             ToolCatalog.WAIT -> AgentAction.Wait(input.long("ms", 100, 10_000))
             ToolCatalog.SCREENSHOT -> AgentAction.TakeScreenshot
             ToolCatalog.ASK_USER -> AgentAction.AskUser(input.string("question", 500))
+            ToolCatalog.UPDATE_PLAN -> AgentAction.UpdatePlan(planItems(input.list("items", 1, ToolCatalog.MAX_PLAN_ITEMS)))
             else -> throw InvalidInput("unknown tool \"${call.name}\"")
         }
         input.rejectUnknown()
         return action
+    }
+
+    private fun planItems(raw: List<Any?>): List<PlanItem> = raw.mapIndexed { i, item ->
+        val fields = Fields(item as? Map<*, *> ?: throw InvalidInput("items[$i] must be an object"))
+        val status = fields.string("status", 32)
+        PlanItem(
+            fields.string("title", MAX_PLAN_TITLE).trim(),
+            PlanStatus.of(status) ?: throw InvalidInput("status must be one of ${ToolCatalog.PLAN_STATUSES.joinToString()}"),
+        ).also { fields.rejectUnknown() }
     }
 
     private fun strokes(raw: List<Any?>): List<StrokeSpec> {
@@ -143,5 +155,6 @@ class ToolInputParser(private val image: Size) {
     companion object {
         const val MAX_TEXT = 4000
         const val MAX_POINTS = 50
+        const val MAX_PLAN_TITLE = 80
     }
 }

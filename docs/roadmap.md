@@ -4,14 +4,15 @@ What exists today is the Android app in this repository. Everything under "Other
 
 ## Android: next
 
-1. **Run the live loop with a real API key on real devices** (Pixel Tablet, Galaxy S24) and tune the prompt, the settle delay and the screenshot size from what goes wrong. Nothing else on this list matters until this is done.
-2. **Check the request against the live API.** The client is tested against a local replay of the streaming format, not against Anthropic. The first real request may be rejected and need a fix.
-3. **Voice on real hardware.** Speech in and out have only been shown to start on an emulator without audio.
-4. **A real signing key** and a first tagged release. See [releasing.md](releasing.md).
-5. **Better hands-free:** a wake word, and barge-in while JetStream is speaking.
-6. **Less pill flicker.** The pill hides for each screenshot so the model never sees its own controls. Removing the flicker needs a capture path that excludes one window, which the accessibility screenshot API does not offer.
-7. **Confirmation gate in more languages**, and for buttons that have an icon but no label.
-8. **Fast-mode rate limits:** fall back to standard speed on a 429 instead of failing the task.
+1. **Run the live loop on real devices** (Pixel Tablet, Galaxy S24), and on longer tasks than the three short ones Claude has completed on an emulator, and tune the prompt, the settle delay and the screenshot size from what goes wrong. Nothing else on this list matters until this is done.
+2. **Exercise more of the request surface against the live API.** The first live runs found one rejected request shape (now fixed) that the local replay could not catch. Thinking at higher effort, fast mode, refusal fallbacks and long histories have still only met the replay.
+3. **Voice on real hardware.** Speech in and out have only been shown to start on an emulator without audio. Keeping the microphone open during a task is tested from the recogniser's callbacks inward; whether recognisers stay usable for a whole task, and how much room noise ends up in front of Claude, is unknown.
+4. **Plans and interruptions with Claude.** One spoken redirection has worked with Claude; the checklist for several goals and most kinds of mid-task remark have only been driven by a script. Tune the prompt once real runs show what Claude does with them.
+5. **A real signing key** and a first tagged release. See [releasing.md](releasing.md).
+6. **Better hands-free:** a wake word, so that only speech addressed to JetStream reaches Claude, and barge-in while JetStream is speaking.
+7. **Less pill flicker.** The pill hides for each screenshot so the model never sees its own controls. Removing the flicker needs a capture path that excludes one window, which the accessibility screenshot API does not offer.
+8. **Confirmation gate and the stop, wait and go on words in more languages**, and for buttons that have an icon but no label.
+9. **Fast-mode rate limits:** fall back to standard speed on a 429 instead of failing the task.
 
 ## Other platforms (not started)
 

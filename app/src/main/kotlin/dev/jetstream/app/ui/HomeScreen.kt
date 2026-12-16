@@ -32,6 +32,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dev.jetstream.app.agent.DemoScenario
+import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.agent.PlanStatus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +71,7 @@ fun HomeScreen(
     onNewConversation: () -> Unit,
     onOpenSettings: () -> Unit,
     onDemoMode: (Boolean) -> Unit,
-    onRunDemo: () -> Unit,
+    onRunDemo: (DemoScenario) -> Unit,
     onConfirm: (Boolean) -> Unit,
 ) {
     Scaffold(
@@ -96,6 +99,7 @@ fun HomeScreen(
                     item { Suggestions(onSend) }
                 }
                 items(state.transcript) { Bubble(it) }
+                if (state.plan.isNotEmpty()) item { PlanCard(state.plan) }
             }
         }
     }
@@ -197,20 +201,39 @@ private fun Step(done: Boolean, title: String, detail: String, action: String?, 
 }
 
 @Composable
-private fun DemoCard(canRun: Boolean, onRunDemo: () -> Unit, onDemoMode: (Boolean) -> Unit) {
+private fun PlanCard(plan: List<PlanItem>) {
+    Card {
+        Text("Plan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        plan.forEach { item ->
+            Text(
+                item.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (item.status == PlanStatus.IN_PROGRESS) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DemoCard(canRun: Boolean, onRunDemo: (DemoScenario) -> Unit, onDemoMode: (Boolean) -> Unit) {
     Card {
         Text("Scripted demo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "No AI model is involved and nothing leaves this device. JetStream follows fixed steps: it opens Settings, " +
-                "scrolls, finds the search box by reading the screen, types \"dark\" and goes home. " +
-                "Whatever you type or say in this mode runs the same demo.",
+            "No AI model is involved and nothing leaves this device. JetStream follows a fixed script, but reads " +
+                "the real screen at every step. The plan demo switches on dark theme, Do Not Disturb and auto-rotate: " +
+                "it checks what is already on, tries Quick Settings before Settings search, and is told \"don't change " +
+                "that one\" by a simulated voice partway through. It leaves the settings it changed switched on. " +
+                "The search demo is a short tour of Settings search. Whatever you type or say in this mode runs the plan demo.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onRunDemo, enabled = canRun) { Text("Run the demo") }
+            Button(onClick = { onRunDemo(DemoScenario.PLAN) }, enabled = canRun) { Text("Run the plan demo") }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(onClick = { onRunDemo(DemoScenario.SEARCH) }, enabled = canRun) { Text("Search demo") }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { onDemoMode(false) }) { Text("Use Claude instead") }
         }
@@ -311,7 +334,7 @@ private fun CommandBar(
                 )
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(onClick = onMic, enabled = checklist.micGranted) {
-                    Text(if (state.phase == Phase.LISTENING) "Listening" else "Mic")
+                    Text(if (state.phase == Phase.LISTENING || state.hearing) "Listening" else "Mic")
                 }
                 Spacer(Modifier.width(8.dp))
                 if (state.busy) {

@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                         onNewConversation = app.runtime::newConversation,
                         onOpenSettings = { showSettings = true },
                         onDemoMode = { on -> app.settings.update { it.copy(engine = if (on) Engine.DEMO else Engine.CLAUDE) } },
-                        onRunDemo = { app.runtime.runDemo() },
+                        onRunDemo = { app.runtime.runDemo(it) },
                         onConfirm = app.runtime::answerConfirmation,
                     )
                 }

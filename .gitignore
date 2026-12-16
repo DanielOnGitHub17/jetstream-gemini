@@ -14,5 +14,7 @@ captures/
 keystore.properties
 secrets.properties
 .env
+.env.*
+!.env.example
 .DS_Store
 Thumbs.db

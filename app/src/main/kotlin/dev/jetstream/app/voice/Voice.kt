@@ -32,17 +32,17 @@ class VoiceInput(private val context: Context) {
         private set
 
     /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
-    suspend fun listen(onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+    suspend fun listen(onBegin: () -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
         languageUnavailable = false
         if (!available) return@withContext null
         val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice && !onDeviceUnusable
-        val (heard, error) = listenOnce(useOnDevice, onPartial)
+        val (heard, error) = listenOnce(useOnDevice, onBegin, onPartial)
         if (error !in LANGUAGE_ERRORS) return@withContext heard
         if (useOnDevice) {
             onDeviceUnusable = true
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
                 Log.i(TAG, "on-device speech recognition has no language model; using the default recognizer")
-                val (retried, retryError) = listenOnce(onDevice = false, onPartial)
+                val (retried, retryError) = listenOnce(onDevice = false, onBegin, onPartial)
                 languageUnavailable = retryError in LANGUAGE_ERRORS
                 return@withContext retried
             }
@@ -51,7 +51,39 @@ class VoiceInput(private val context: Context) {
         null
     }
 
-    private suspend fun listenOnce(onDevice: Boolean, onPartial: (String) -> Unit): Pair<String?, Int?> {
+    /** A recognizer that rejected a segmented session once is not asked again. */
+    private var segmentedUnusable = false
+
+    /**
+     * Listens for as long as the recognizer will: each finished phrase goes to [onFinal], and the
+     * call returns when the session ends, so the caller starts it again. On Android 13 and later
+     * the on-device recognizer is asked for one long session cut at pauses; everywhere else, and
+     * when that is refused, this is a single utterance.
+     */
+    suspend fun listenContinuously(onBegin: () -> Unit, onPartial: (String) -> Unit, onFinal: (String) -> Unit) {
+        val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable
+        if (!segmented) {
+            listen(onBegin, onPartial)?.let(onFinal)
+            return
+        }
+        val (last, error) = withContext(Dispatchers.Main) { listenOnce(onDevice = true, onBegin, onPartial, onSegment = onFinal) }
+        last?.let(onFinal)
+        when (error) {
+            null, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Unit
+            in LANGUAGE_ERRORS -> onDeviceUnusable = true
+            else -> {
+                Log.i(TAG, "segmented speech recognition failed (error $error); listening one phrase at a time")
+                segmentedUnusable = true
+            }
+        }
+    }
+
+    private suspend fun listenOnce(
+        onDevice: Boolean,
+        onBegin: () -> Unit,
+        onPartial: (String) -> Unit,
+        onSegment: ((String) -> Unit)? = null,
+    ): Pair<String?, Int?> {
         val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
@@ -71,8 +103,12 @@ class VoiceInput(private val context: Context) {
                     override fun onPartialResults(partialResults: Bundle) {
                         best(partialResults)?.takeIf { it.isNotBlank() }?.let(onPartial)
                     }
+                    override fun onSegmentResults(segmentResults: Bundle) {
+                        best(segmentResults)?.trim()?.takeIf { it.isNotEmpty() }?.let { onSegment?.invoke(it) }
+                    }
+                    override fun onEndOfSegmentedSession() = finish(null)
                     override fun onReadyForSpeech(params: Bundle?) = Unit
-                    override fun onBeginningOfSpeech() = Unit
+                    override fun onBeginningOfSpeech() = onBegin()
                     override fun onRmsChanged(rmsdB: Float) = Unit
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
                     override fun onEndOfSpeech() = Unit
@@ -82,6 +118,10 @@ class VoiceInput(private val context: Context) {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (onSegment != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
+                        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SEGMENT_SILENCE_MS)
+                }
                 continuation.invokeOnCancellation { recognizer.cancel() }
                 recognizer.startListening(intent)
             }
@@ -98,6 +138,7 @@ class VoiceInput(private val context: Context) {
 
         /** ERROR_LANGUAGE_NOT_SUPPORTED and ERROR_LANGUAGE_UNAVAILABLE. */
         val LANGUAGE_ERRORS = setOf(12, 13)
+        const val SEGMENT_SILENCE_MS = 1200L
     }
 }
 

@@ -1,5 +1,7 @@
 package dev.jetstream.core.tools
 
+import dev.jetstream.core.agent.PlanStatus
+
 /** A tool definition: name, description and a strict JSON schema, as plain maps. */
 data class ToolSpec(val name: String, val description: String, val inputSchema: Map<String, Any>)
 
@@ -17,8 +19,11 @@ object ToolCatalog {
     const val WAIT = "wait"
     const val SCREENSHOT = "screenshot"
     const val ASK_USER = "ask_user"
+    const val UPDATE_PLAN = "update_plan"
 
     val KEYS: List<String> = Key.entries.map { it.name.lowercase() }
+    val PLAN_STATUSES: List<String> = PlanStatus.entries.map { it.wire }
+    const val MAX_PLAN_ITEMS = 12
 
     private val number = mapOf("type" to "number")
     private val integer = mapOf("type" to "integer")
@@ -150,6 +155,22 @@ object ToolCatalog {
                 "before sending a message, buying, deleting or sharing personal data, and when the " +
                 "request is ambiguous.",
             obj("question" to described(string, "One short question, read aloud to the user")),
+        ),
+        ToolSpec(
+            UPDATE_PLAN,
+            "Show the user your checklist for this request, replacing the previous one. Use it when the " +
+                "request has more than one goal or needs more than a few steps, and call it again whenever " +
+                "an item changes status. Send it in the same turn as your next action.",
+            obj(
+                "items" to mapOf(
+                    "type" to "array",
+                    "description" to "The whole checklist in order, 1 to $MAX_PLAN_ITEMS items",
+                    "items" to obj(
+                        "title" to described(string, "A few words naming the goal, e.g. \"Turn on dark theme\""),
+                        "status" to mapOf("type" to "string", "enum" to PLAN_STATUSES),
+                    ),
+                ),
+            ),
         ),
     )
 

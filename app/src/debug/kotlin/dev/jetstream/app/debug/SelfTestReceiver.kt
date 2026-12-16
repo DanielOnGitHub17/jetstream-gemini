@@ -5,7 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import dev.jetstream.app.JetStreamApp
+import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
+import dev.jetstream.app.settings.Engine
+import dev.jetstream.app.service.JetStreamAccessibilityService
+import dev.jetstream.core.agent.ElementFormatter
+import dev.jetstream.core.screen.CoordinateMapper
+import dev.jetstream.core.screen.ScreenshotSizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import dev.jetstream.core.agent.ModelTurn
 import org.json.JSONArray
 import org.json.JSONException
@@ -18,18 +27,37 @@ import java.io.IOException
  * `selftest-script.json` from the app's external files directory instead of the built-in script:
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
  * With `--es say "some request"` it sends that request to the selected engine instead, as if typed.
- * With `--ez demo true` it runs the scripted demo.
+ * With `--ez demo true` it runs the plan demo; `--es scenario search` picks the search demo, and
+ * `--ez voice false` leaves out the plan demo's own simulated interruption so one can be sent by hand.
+ * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
+ * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
+ * With `--ez dump true` it logs the element list the agent would be given for the current screen.
+ * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
+ * the file and selects the Claude engine. The key is never logged.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
+        if (intent.getBooleanExtra("import_key", false)) {
+            importKey(context)
+            return
+        }
+        intent.getStringExtra("speak")?.let { utterance ->
+            runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong())
+            return
+        }
+        if (intent.getBooleanExtra("dump", false)) {
+            dump()
+            return
+        }
         intent.getStringExtra("say")?.let { request ->
             Log.i(TAG, "debug request: $request")
             runtime.submit(request)
             return
         }
         if (intent.getBooleanExtra("demo", false)) {
-            Log.i(TAG, "debug demo started=${runtime.runDemo()}")
+            val scenario = if (intent.getStringExtra("scenario") == "search") DemoScenario.SEARCH else DemoScenario.PLAN
+            Log.i(TAG, "debug demo $scenario started=${runtime.runDemo(scenario, intent.getBooleanExtra("voice", true))}")
             return
         }
         if (!intent.getBooleanExtra("custom", false)) {
@@ -46,6 +74,16 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         SelfTest.run(runtime, script)
+    }
+
+    private fun dump() {
+        val device = JetStreamAccessibilityService.connected.value ?: return
+        CoroutineScope(Dispatchers.Main).launch {
+            val display = device.displaySize()
+            val mapper = CoordinateMapper(ScreenshotSizer.targetSize(display, ScreenshotSizer.DEFAULT_LONG_EDGE), display)
+            Log.i(TAG, "DUMP foreground ${device.currentPackage()}")
+            ElementFormatter.format(device.uiTree(), mapper, 120).lineSequence().forEach { Log.i(TAG, "DUMP $it") }
+        }
     }
 
     private fun parse(text: String): List<ModelTurn> {
@@ -66,8 +104,29 @@ class SelfTestReceiver : BroadcastReceiver() {
         else -> value
     }
 
+    private fun importKey(context: Context) {
+        val file = File(context.getExternalFilesDir(null), KEY_FILE)
+        val key = try {
+            file.readText().trim()
+        } catch (e: IOException) {
+            Log.w(TAG, "no key file to import")
+            return
+        } finally {
+            file.delete()
+        }
+        if (key.isEmpty()) {
+            Log.w(TAG, "the key file was empty")
+            return
+        }
+        val settings = (context.applicationContext as JetStreamApp).settings
+        settings.setApiKey(key)
+        settings.update { it.copy(engine = Engine.CLAUDE) }
+        Log.i(TAG, "API key imported, Claude engine selected")
+    }
+
     private companion object {
         const val TAG = "JetStream"
         const val SCRIPT_FILE = "selftest-script.json"
+        const val KEY_FILE = "api-key.txt"
     }
 }

@@ -60,11 +60,12 @@ class DemoModelSession(private val paceMs: Long = 900) : ModelSession {
     private var waitsForField = 0
 
     override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
+        // Nothing is decided before this delay, so a request cancelled because the user spoke leaves no trace.
+        delay(paceMs)
         val screen = DemoScreen.parse(turn)
         while (phase != Phase.DONE) {
             val reply = act(screen) ?: continue
             onText(reply.say)
-            delay(paceMs)
             return ModelTurn(
                 text = reply.say,
                 toolCalls = reply.calls.map { (name, input) -> ToolCall("demo-${++calls}", name, input) },

@@ -2,17 +2,17 @@
 
 **Talk to your Android phone or tablet and watch it work.**
 
-JetStream is an open-source voice and screen agent for Android, powered by Claude. You say what you want ("turn on dark theme", "how much storage do I have left?"), and JetStream looks at the screen, taps, swipes, pinches and types until it is done, while you watch every touch. It runs on the device, uses your own Anthropic API key, and talks to Anthropic directly: there is no JetStream server.
+JetStream is an open-source voice and screen agent for Android, powered by Claude. You say what you want ("turn on dark theme, then Do Not Disturb", "how much storage do I have left?"), and JetStream looks at the screen, makes a plan, and taps, swipes, pinches and types until it is done, while you watch every touch. You can keep talking while it works: "don't change that one" drops a step without stopping the rest. It runs on the device, uses your own Anthropic API key, and talks to Anthropic directly: there is no JetStream server.
 
-![JetStream opening Settings, scrolling, finding the search box, typing "dark" and going home on a Pixel Tablet emulator](docs/media/demo.gif)
+![JetStream working through a three-item plan on a Pixel Tablet emulator: it turns on dark theme through Settings search, is told "don't change that one" and skips Do Not Disturb, and finds auto-rotate already on](docs/media/plan-demo.gif)
 
-*The key-free scripted demo on a Pixel Tablet emulator. The touches, typing and screen reading are real; the steps in this clip are a fixed script, not Claude.*
+*The key-free scripted plan demo on a Pixel Tablet emulator. The touches, the screen reading, the checklist and the handling of the interruption are real. The steps and sentences are a fixed script, not Claude, and the "voice" is simulated by the demo because an emulator has no microphone.*
 
-| Demo mode | Reading the results | Allow or Deny before a risky button |
+| Heard mid-task | The transcript afterwards | Allow or Deny before a risky button |
 | --- | --- | --- |
-| ![The demo card in the JetStream app](docs/media/demo-start.png) | ![The pill reporting three entries that mention dark](docs/media/demo-search.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
+| ![Quick Settings with the pill showing the sentence it heard and the plan under it](docs/media/plan-demo-heard.png) | ![The JetStream transcript showing the simulated voice, the skipped item and the finished plan](docs/media/plan-demo-transcript.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
 
-> **Status: early.** Device control, the scripted demo and the safety gates work on emulators; the live loop with Claude has not been run end to end yet. See [What has been tested](#what-has-been-tested) before you rely on anything here.
+> **Status: early.** Device control, the scripted demos, talking mid-task and the safety gates work on emulators. Claude has driven it for real on an emulator, three short tasks so far, and never on a physical device or by actual voice. See [What has been tested](#what-has-been-tested) before you rely on anything here.
 
 ## 60-second quickstart
 
@@ -32,13 +32,31 @@ Open JetStream and work down the **Get set up** checklist:
 2. **Allow the microphone.** Only needed for voice; typed commands work without it.
 3. **Add your Anthropic API key.** It is encrypted on the device with the Android Keystore.
 
-Then tap the mic on the floating pill (or type in the app, or add the **Ask JetStream** tile to Quick Settings) and ask for something. When a task ends, the transcript shows the tokens it used and a rough cost. To stop it at any moment, press **STOP** on the pill or press **volume-down twice**.
+Then tap the mic on the floating pill (or type in the app, or add the **Ask JetStream** tile to Quick Settings) and ask for something. When a task ends, the transcript shows the tokens it used and a rough cost. To stop it at any moment, press **STOP** on the pill, say "stop", or press **volume-down twice**.
 
-### No API key yet? Watch the scripted demo
+### Several goals, and talking while it works
 
-Under step 3, tap **No key yet? Watch a scripted demo instead**, then **Run the demo** (or pick the Demo engine in Settings). JetStream opens Settings, scrolls the list, finds the search box by reading the screen, types "dark", reads how many results came back, closes search and goes home.
+Ask for more than one thing and JetStream keeps a checklist, shown under the pill and in the app, and works down it without waiting for you between items. It is told to look before it acts (a setting that is already on is left alone and reported as such), to take the short route first (Quick Settings before Settings search), and to confirm on screen that a change took effect.
 
-The demo is **scripted, not AI**. A fixed script stands in for Claude, no network request is made, and whatever you type or say in demo mode runs the same steps. Everything underneath is the real thing: the script receives the same screenshot description Claude would, answers with the same tool calls, and finds its targets from the live element list, so it works on phones and tablets without hard-coded coordinates. It is written for stock Android Settings in English; on other devices it skips the steps whose targets it cannot find.
+After you tap the mic, the microphone stays open for the length of the task ("Keep listening while working" in Settings, on by default). What you say reaches the running task; it is not restarted.
+
+- While you are mid-sentence, the next action waits.
+- If Claude's reply is still arriving when you finish, that reply is thrown away and the request is sent again with your sentence added. Actions it had already asked for but not started are skipped.
+- **"stop"** ends the task and **"wait"** pauses it until **"go on"** or "continue". These act at once, on the device, and only when they are the whole sentence. English only.
+- Everything else is for Claude to interpret: a correction ("don't change that one" skips that item and carries on), another goal, a question, or talk that was not meant for it, which it is told to ignore.
+
+JetStream does not listen while it is speaking, so it does not hear itself. There is no wake word.
+
+### No API key yet? Watch the scripted demos
+
+Under step 3, tap **No key yet? Watch a scripted demo instead** (or pick the Demo engine in Settings).
+
+- **Run the plan demo** takes the request "turn on dark theme, turn on Do Not Disturb, and turn on auto-rotate". For each one it opens Quick Settings and reads whether there is a tile and whether it is already on; where there is no tile it falls back to Settings search. Partway through, a simulated voice says "Okay, don't change that one", and it skips the item in hand and goes on to the next. It leaves the settings it changed switched on.
+- **Search demo** is a shorter tour: it opens Settings, scrolls, finds the search box by reading the screen, types "dark" and reads the results.
+
+Both are **scripted, not AI**. A fixed script stands in for Claude, no network request is made, and whatever you type or say in demo mode runs the plan demo. The script decides nothing clever: the order of work and every sentence are fixed, and the "correction" is matched on a few English words. What the demos do prove is the plumbing underneath, which is the same code a real task uses: the script receives the same screenshot description Claude would and answers with the same tool calls; it finds targets and reads on/off state from the live element list, never from fixed coordinates; and the interruption goes through the same speech path as the recogniser. With an API key, the planning and the understanding come from Claude. The demos are written for stock Android in English; elsewhere they mark the items they cannot find as failed.
+
+![The search demo: JetStream opening Settings, scrolling, finding the search box, typing "dark" and going home](docs/media/demo.gif)
 
 Debug builds also have a key-free self-test under Settings, "Run device self-test". [CONTRIBUTING.md](CONTRIBUTING.md) has the adb version of both.
 
@@ -109,7 +127,7 @@ You pay Anthropic for your own API usage, and their terms govern what they do wi
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 81 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the scripted demo, usage and cost arithmetic, and the Claude client.
+**Unit tested** (`./gradlew test`, 100 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -119,11 +137,24 @@ The Claude client is tested against **a local replay of the streaming format, no
 - `open_app`, `swipe`, `pinch`, `press_key` back and home, on both profiles;
 - on the tablet also `tap`, `double_tap`, `long_press`, `drag`, `multi_touch`, `type_text` into the Settings search box, and the notifications, quick settings and recents keys;
 - the pill, the touch ripples, the STOP button and the volume-down double press;
-- the scripted demo, on both profiles, started from the app's own buttons on the tablet;
+- the search demo, on both profiles, started from the app's own buttons on the tablet;
+- the plan demo on the tablet, from the app's button: dark theme really turned on through Settings search, Do Not Disturb left off after the simulated "don't change that one", auto-rotate read as already on, and the checklist updating on the pill;
+- talking mid-task on the tablet, with sentences played in through a debug hook that enters at the recogniser's own callbacks: the next action waiting while a sentence was in progress, a reply discarded and re-sent, the rest of a batch skipped, and wait, go on and stop;
 - the confirmation gate on the tablet: Deny left the button unpressed, Allow pressed it;
 - saving an API key (stored encrypted), and a request with a deliberately invalid key reaching `api.anthropic.com` and coming back as a clear "key rejected" message;
-- the minified release APK on the tablet: self-test, demo and the invalid-key request all work;
+- the minified release APK on the tablet: self-test, both demos and the invalid-key request all work;
 - the Quick Settings tile starting the recognizer, and text-to-speech reporting that it started and finished an utterance. The emulator had no audio, so nothing was heard or understood.
+
+**Run with Claude** (`claude-fable-5-2`, low effort) on the tablet emulator, in one conversation, requests sent as if typed:
+
+- "turn on dark theme", then seven seconds in a sentence played through the speech path: "Actually, leave dark theme off. Turn on Do Not Disturb instead." Claude had opened Quick Settings; its next reply was discarded and re-sent with the sentence, and it turned on Do Not Disturb and left dark theme off. Both were confirmed from the system afterwards.
+- "turn on dark theme" with no interruption: done through Settings in four actions, confirmed afterwards.
+- The same request again: no action, and the reply "Dark theme is already on, so I've left it as it is." It had just done this in the same conversation, so this is weak evidence of checking the screen.
+- The usage and cost line appeared after each task. The app's estimate for all of it, including the failed first attempt, was about $0.35.
+
+The very first attempt failed on its second request: the API does not accept a screenshot inside a tool result that is marked as failed. That is fixed and covered by a test. [The log](docs/verification/pixel-tablet-live-claude.log) keeps the failure.
+
+<img src="docs/verification/pixel-tablet-live-claude.png" width="640" alt="The JetStream transcript after the three live tasks, with Claude's replies and the usage lines">
 
 Logs and screenshots from those runs are in [docs/verification](docs/verification).
 
@@ -133,21 +164,23 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 **Not tested yet:**
 
-- **The live loop with a real API key.** No task has been completed end to end by Claude, and no request has been accepted by the live API. Expect a first-request fix, then prompt and timing tuning.
-- **Voice, for real.** Nobody has spoken to it and nothing has been heard from it.
+- **The live loop beyond three short tasks.** Everything Claude has done here is listed above: one setting at a time, in stock Settings, on one emulator. Longer tasks, other apps, the plan checklist with several goals, and the higher effort levels are untried. Expect prompt and timing tuning.
+- **Voice, for real.** Nobody has spoken to it and nothing has been heard from it. That includes keeping the microphone open during a task: the handling of what is heard is tested, the hearing is not. The single long recognition session used on Android 13 and later has never run on a device.
+- **Most of Claude's side of plans and interruptions.** One spoken redirection worked. Whether Claude keeps a sensible checklist for several goals, ignores talk not meant for it, or handles a remark that lands mid-batch is untested; only the scripted stand-in has done those.
 - **Physical devices**, including the Pixel Tablet and Galaxy S24 this is aimed at. Samsung's One UI in particular may behave differently, and the scripted demo is written for stock Android Settings in English.
-- The usage and cost line in the transcript on a device (it needs a real reply), hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
+- Hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
 - The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 
 ## Limitations
 
-- **The live Claude loop is untested end to end.** See above.
+- **The live Claude loop has had only a first, short outing.** See above.
 - Screenshots need Android 11+ (`minSdk 30`), and Android rate-limits them, so each step takes at least around a second on top of model time.
 - Apps that mark windows as secure (many banking and DRM video screens) come back black.
 - The agent hides its pill while taking a screenshot, so the pill flickers during a task. The accessibility screenshot API cannot leave one window out, so there is no clean fix yet.
 - The confirmation gate matches English button labels only, and only taps and submits. See [Safety model](#safety-model).
 - A two-finger pinch that starts inside a wide list row can be delivered by Android as a tap on that row. Pinch on content that zooms, not on lists.
-- Voice depends on the device's speech recogniser. Hands-free mode is a simple listen-again loop: there is no wake word and no barge-in while it is speaking.
+- Voice depends on the device's speech recogniser. There is no wake word, so with the microphone open during a task everything in earshot is sent to Claude as something you said, and it is left to Claude to ignore what was not meant for it. JetStream stops listening while it speaks, so you cannot talk over it. "stop", "wait" and "go on" are English only.
+- A sentence said mid-task waits for the recogniser to finish it. Until then the task holds for at most four seconds and then carries on.
 - Text entry uses the accessibility "set text" action on the focused field. Custom-drawn fields (some games, some web canvases) will not accept it.
 - Games and anything needing fast reactions are out of scope; this is a look-then-act loop.
 - No conversation memory across app restarts.
@@ -158,7 +191,7 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 - Run and tune the live loop on real devices; record the demos in [docs/demo-script.md](docs/demo-script.md).
 - A real signing key and a first tagged release.
-- Better hands-free: wake word, barge-in.
+- Better hands-free: wake word, barge-in while it is speaking.
 - iOS, by driving a device through WebDriverAgent over USB, or AirPlay plus a HID pointer.
 - Desktop (Windows, macOS, Linux).
 - A browser extension.
