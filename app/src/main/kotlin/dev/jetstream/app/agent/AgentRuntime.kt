@@ -41,6 +41,7 @@ import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
+import dev.jetstream.core.voice.ListeningWatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +83,10 @@ data class RuntimeState(
     val showText: Boolean = false,
     /** The last error, kept on the pill until the next task starts. */
     val alert: String? = null,
+    /** A reply to a request that needed no action. With speech off the pill is the only place it can go. */
+    val answer: String? = null,
+    /** True from the moment the recognizer hears a voice until the sentence is taken. */
+    val voiced: Boolean = false,
 ) {
     val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
 
@@ -92,6 +97,8 @@ data class RuntimeState(
             alert != null -> alert
             paused -> "Paused"
             busy -> "Working"
+            voiced -> "Hearing you"
+            answer != null -> answer
             phase == Phase.LISTENING || hearing -> "Listening"
             else -> ""
         }
@@ -119,6 +126,9 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var confirmation: CompletableDeferred<Boolean>? = null
     private var taskUsage = Usage()
     private val taskSteps = ArrayList<StepTiming>()
+
+    /** Listening sessions in a row that were refused or hung. */
+    private var troubles = 0
     private var taskRepeated: AgentEvent.Repeated? = null
     private var taskStartedAt = 0L
     private var toolStartedAt = 0L
@@ -537,7 +547,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             taskRepeated = null
             taskStartedAt = SystemClock.elapsedRealtime()
             running = agent
-            mutableState.update { it.copy(plan = emptyList(), paused = false, alert = null) }
+            mutableState.update { it.copy(plan = emptyList(), paused = false, alert = null, answer = null, voiced = false) }
             try {
                 outcome = agent.run(request)
                 running = null
@@ -546,10 +556,18 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 // A conversation the provider has rejected would fail the same way on every later request.
                 if (outcome is AgentOutcome.Failed && loop === agent) loop = null
                 val spoken = report(outcome)
+                val acted = taskSteps.any { it.tools.isNotEmpty() } || taskRepeated != null
                 reportTiming()
                 reportUsage()
                 val problem = spoken.take(120).takeIf { outcome !is AgentOutcome.Completed }
-                mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120), alert = problem) }
+                val answer = spoken.take(ANSWER_CHARS).takeIf { outcome is AgentOutcome.Completed && !acted }
+                mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120), alert = problem, answer = answer) }
+                if (answer != null) {
+                    scope.launch {
+                        delay(ANSWER_SHOWN_MS)
+                        mutableState.update { if (it.answer == answer) it.copy(answer = null) else it }
+                    }
+                }
                 // Outside the task, so that the task is over, and the next request is a new one, before the sentence is.
                 scope.launch { say(spoken) }
             } catch (e: CancellationException) {
@@ -751,10 +769,19 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         listening = scope.launch {
             mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
             val began = SystemClock.elapsedRealtime()
-            val heard = voiceIn.listen(onPartial = ::setStatus)
+            val heard = try {
+                voiceIn.listen(onBegin = { mutableState.update { it.copy(voiced = true, answer = null) } }, onPartial = ::setStatus)
+            } finally {
+                mutableState.update { it.copy(voiced = false) }
+            }
             val ended = SystemClock.elapsedRealtime()
             if (heard != null) {
+                troubles = 0
                 heardAt = SystemClock.elapsedRealtime()
+                // Shown before anything else happens, so that it is plain the sentence was taken.
+                if (task?.isActive != true && question == null && confirmation == null) {
+                    mutableState.update { it.copy(phase = Phase.THINKING, status = "On it") }
+                }
                 submit(heard)
                 // A request that started a task is picked up again when the task ends; anything else, here.
                 scope.launch { resumeListening() }
@@ -769,9 +796,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 return@launch
             }
             if (again) {
-                // A session that ended at once was refused, usually because the recognizer was still busy: give it longer.
-                val refused = SystemClock.elapsedRealtime() - began < REFUSED_WITHIN_MS
-                delay(if (refused) BUSY_DELAY_MS else RELISTEN_DELAY_MS)
+                // A session that ended at once was refused, usually because the recognizer was still busy.
+                val refused = ended - began < REFUSED_WITHIN_MS
+                troubles = if (refused || voiceIn.troubled) troubles + 1 else 0
+                delay(ListeningWatch.retryDelay(troubles))
                 Log.i(TAG, "voice: listening again ${SystemClock.elapsedRealtime() - ended} ms after the last session ended")
                 listen()
             }
@@ -846,8 +874,9 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val TAG = "JetStream"
         const val MAX_LINES = 200
         const val ANSWER_TIMEOUT_MS = 90_000L
-        const val RELISTEN_DELAY_MS = 50L
-        const val BUSY_DELAY_MS = 400L
+        const val RELISTEN_DELAY_MS = 500L
+        const val ANSWER_CHARS = 160
+        const val ANSWER_SHOWN_MS = 12_000L
         const val REFUSED_WITHIN_MS = 300L
         const val ACKNOWLEDGEMENT = "On it."
         const val DEMO_VOICE_DELAY_MS = 400L
