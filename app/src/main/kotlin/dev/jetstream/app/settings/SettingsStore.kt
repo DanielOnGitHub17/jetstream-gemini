@@ -51,7 +51,7 @@ enum class VoiceEngine(val label: String, val hint: String) {
     ),
 }
 
-/** How speech heard during a task is told apart from an instruction. */
+/** How speech meant for JetStream is told apart from everything else. */
 enum class SpeechSorting(val label: String, val hint: String) {
     SMALL_MODEL(
         "A small model from your provider",
@@ -61,7 +61,7 @@ enum class SpeechSorting(val label: String, val hint: String) {
         "Jev, through OpenRouter",
         "A decision model that answers in about 0.2 seconds. Needs an OpenRouter key saved; without one the small model is used.",
     ),
-    OFF("Off", "Every sentence heard is passed to the task and interrupts the reply it is waiting for."),
+    OFF("Off", "Nothing is sent to be sorted. During a task every sentence goes to it and interrupts the reply it is waiting for. Otherwise JetStream acts on its name and plain commands, and asks you about the rest."),
 }
 
 data class AppSettings(

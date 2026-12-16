@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                         onProvider = { provider -> app.settings.update { it.copy(provider = provider) } },
                         onRunDemo = { app.runtime.runDemo(it) },
                         onConfirm = app.runtime::answerConfirmation,
+                        onOffer = app.runtime::answerOffer,
                     )
                 }
             }

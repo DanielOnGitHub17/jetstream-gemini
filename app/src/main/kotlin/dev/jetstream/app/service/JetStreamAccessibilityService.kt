@@ -54,7 +54,9 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         val runtime = (application as JetStreamApp).runtime
         // The system can reconnect a live service (uiautomator does), which must not leave two pills.
         if (::overlay.isInitialized) overlay.detach()
-        overlay = OverlayController(this, onMic = runtime::micPressed, onStop = runtime::stop, onConfirm = runtime::answerConfirmation)
+        overlay = OverlayController(
+            this, onMic = runtime::micPressed, onStop = runtime::stop, onConfirm = runtime::answerConfirmation, onOffer = runtime::answerOffer,
+        )
         overlay.attach()
         instance.value = this
         // The first request of a process is slow for reasons a later one is not, so get it over with now.
