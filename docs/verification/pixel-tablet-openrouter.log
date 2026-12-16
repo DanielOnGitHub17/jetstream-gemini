@@ -1,0 +1,21 @@
+# Pixel Tablet emulator, debug build, provider set to OpenRouter (anthropic/claude-fable-5.2, low effort).
+
+# 1. The first request, with the same 32,000-token output cap used for Anthropic. OpenRouter refuses a
+#    request the account could not pay for in full, so a small balance fails here. The cap for
+#    OpenRouter is now 4,096.
+23:09:29.896 I JetStream: debug request: turn on dark theme
+23:09:33.625 I JetStream: task ended: Failed, The OpenRouter account needs credit or a payment method. OpenRouter says: This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size.
+23:09:34.867 I JetStream: text-to-speech ready
+23:09:35.076 I JetStream: speech started (jetstream-0)
+
+# 2. After lowering the cap: "turn on dark theme", redirected by a sentence played through the speech
+#    path. Dark theme stayed off, Do Not Disturb went on (zen_mode 1). The cost is the figure OpenRouter
+#    returned with the reply. This is the only OpenRouter task that has been run.
+23:10:30.809 I JetStream: debug request: turn on dark theme
+23:10:37.000 I JetStream: press_key -> Pressed quick_settings.
+23:10:38.489 I JetStream: simulated speech: "Actually, leave dark theme off. Turn on Do Not Disturb instead." over 1500 ms
+23:10:38.728 I JetStream: holding the next step while the user is speaking
+23:10:40.011 I JetStream: heard mid-task: "Actually, leave dark theme off. Turn on Do Not Disturb instead." -> delivered
+23:10:44.555 I JetStream: tap -> Done.
+23:10:48.428 I JetStream: task ended: Completed
+23:10:48.428 I JetStream: usage: Used 28.0k input tokens (16.0k from cache) and 177 output, about $0.13. Cost as reported by OpenRouter.
