@@ -39,6 +39,7 @@ class OpenAiEars(
 
     /** Plays recorded speech in place of the microphone. For tests on a device with no one to talk. */
     fun inject(pcm: ShortArray) {
+        feed.clear()
         pcm.asList().chunked(FRAME).forEach { feed += it.toShortArray() }
         repeat(TAIL_FRAMES) { feed += ShortArray(FRAME) }
     }
@@ -63,11 +64,13 @@ class OpenAiEars(
         val started = SystemClock.elapsedRealtime()
         try {
             recorder?.startRecording()
+            Log.i(TAG, "ears: listening, microphone ${if (recorder == null) "unavailable" else "open"}")
             withContext(Dispatchers.Main) { onReady() }
             val buffer = ShortArray(FRAME)
             while (true) {
                 coroutineContext.ensureActive()
-                val frame = feed.poll() ?: if (recorder == null) ShortArray(FRAME).also { Thread.sleep(FRAME_MS) } else {
+                // A recording stands in for the microphone at the microphone's pace.
+                val frame = feed.poll()?.also { Thread.sleep(FRAME_MS) } ?: if (recorder == null) ShortArray(FRAME).also { Thread.sleep(FRAME_MS) } else {
                     val read = recorder.read(buffer, 0, FRAME)
                     if (read <= 0) return@withContext Heard(null, failed = true)
                     buffer.copyOf(read)
@@ -75,21 +78,30 @@ class OpenAiEars(
                 when (val event = collector.add(frame)) {
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
                     UtteranceCollector.Event.Began -> withContext(Dispatchers.Main) { onBegin() }
-                    is UtteranceCollector.Event.Paused -> ahead = CoroutineScope(coroutineContext).async {
-                        runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
-                            // A sentence that stops on "to" or "and" is waited for longer; the speaker is finding the next word.
-                            collector.holdMs = if (PhraseEnd.looksCutOff(text)) base + CUT_SHORT_EXTRA_MS else base
-                            if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
+                    is UtteranceCollector.Event.Paused -> {
+                        // Until the words so far are known, wait as for a sentence cut short: "send a message to" must not end on a slow reply.
+                        collector.holdMs = base + CUT_SHORT_EXTRA_MS
+                        ahead = CoroutineScope(coroutineContext).async {
+                            runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onFailure {
+                                collector.holdMs = base
+                                Log.i(TAG, "ears: the request at the pause failed (${it.message}); asking again at the end")
+                            }.onSuccess { text ->
+                                Log.i(TAG, "ears: words at the pause ${if (PhraseEnd.looksCutOff(text)) "stop mid-sentence; waiting longer" else "read as finished"}")
+                                if (!PhraseEnd.looksCutOff(text)) collector.holdMs = base
+                                if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
+                            }
                         }
                     }
                     UtteranceCollector.Event.Resumed -> {
+                        Log.i(TAG, "ears: speaking again after ${collector.silentMs} ms")
                         ahead?.cancel()
                         ahead = null
+                        collector.holdMs = base
                     }
                     is UtteranceCollector.Event.Ended -> {
                         val ended = SystemClock.elapsedRealtime()
                         // What was sent at the pause is the whole utterance if nothing was said since.
-                        val result = ahead?.let { withTimeoutOrNull(ANSWER_WITHIN_MS) { it.await() } }
+                        val result = ahead?.let { withTimeoutOrNull(ANSWER_WITHIN_MS) { it.await() } }?.takeIf { it.isSuccess }
                             ?: withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words) } }
                         val seconds = event.pcm.size / RATE.toFloat()
                         val text = result?.getOrNull()
@@ -105,6 +117,9 @@ class OpenAiEars(
             }
             @Suppress("UNREACHABLE_CODE")
             Heard(null)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            Log.i(TAG, "ears: listening stopped from outside after ${SystemClock.elapsedRealtime() - started} ms" + if (collector.isOpen) ", mid-utterance" else "")
+            throw e
         } finally {
             ahead?.cancel()
             runCatching { recorder?.stop() }

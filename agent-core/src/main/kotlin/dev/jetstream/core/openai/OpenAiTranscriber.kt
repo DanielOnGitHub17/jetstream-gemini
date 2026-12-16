@@ -3,17 +3,20 @@ package dev.jetstream.core.openai
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.jetstream.core.agent.ModelErrorKind
 import dev.jetstream.core.agent.ModelException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 /**
  * Turns one finished utterance into text with OpenAI's transcription endpoint. The audio is sent as it is, in one
@@ -34,19 +37,33 @@ class OpenAiTranscriber(
         keywords.map { it.replace(Regex("[<>\\r\\n]"), " ").trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_KEYWORDS)
             .forEach { form.addFormDataPart("keywords[]", it) }
         val request = Request.Builder().url(url).header("Authorization", "Bearer $apiKey").post(form.build()).build()
-        return try {
-            runInterruptible(Dispatchers.IO) {
-                http.newCall(request).execute().use { reply ->
-                    val body = reply.body?.string().orEmpty()
-                    if (!reply.isSuccessful) {
-                        val why = runCatching { JSON.readTree(body).path("error").path("message").asText() }.getOrNull().orEmpty()
-                        throw ModelException(ModelErrorKind.UNKNOWN, "The transcription model answered ${reply.code}. ${why.take(200)}".trim())
+        // Not a blocking call: a name lookup that hangs cannot be interrupted, and the caller must be free to give up on it.
+        return suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(
+                            ModelException(ModelErrorKind.NETWORK, "The transcription model could not be reached (${e.javaClass.simpleName}: ${e.message}).", e),
+                        )
                     }
-                    JSON.readTree(body).path("text").asText("").trim()
                 }
-            }
-        } catch (e: IOException) {
-            throw ModelException(ModelErrorKind.NETWORK, "The transcription model could not be reached.")
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use { reply ->
+                            val body = reply.body?.string().orEmpty()
+                            if (!reply.isSuccessful) {
+                                val why = runCatching { JSON.readTree(body).path("error").path("message").asText() }.getOrNull().orEmpty()
+                                throw ModelException(ModelErrorKind.UNKNOWN, "The transcription model answered ${reply.code}. ${why.take(200)}".trim())
+                            }
+                            JSON.readTree(body).path("text").asText("").trim()
+                        }
+                    }
+                    if (continuation.isActive) continuation.resumeWith(result)
+                }
+            })
         }
     }
 
