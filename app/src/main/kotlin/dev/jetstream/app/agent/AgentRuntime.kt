@@ -531,6 +531,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 running = null
                 duplex?.cancel()
                 Log.i(TAG, "task ended: " + describe(outcome))
+                // A conversation the provider has rejected would fail the same way on every later request.
+                if (outcome is AgentOutcome.Failed && loop === agent) loop = null
                 val spoken = report(outcome)
                 reportTiming()
                 reportUsage()
