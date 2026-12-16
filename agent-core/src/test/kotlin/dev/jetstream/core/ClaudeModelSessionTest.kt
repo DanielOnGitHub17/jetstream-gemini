@@ -105,7 +105,7 @@ class ClaudeModelSessionTest {
         assertTrue("untrusted" in body["system"][0]["text"].asText())
 
         val tools = body["tools"]
-        assertEquals(13, tools.size())
+        assertEquals(14, tools.size())
         tools.forEach { tool ->
             assertTrue(tool["strict"].asBoolean(), tool["name"].asText())
             assertEquals("object", tool["input_schema"]["type"].asText())

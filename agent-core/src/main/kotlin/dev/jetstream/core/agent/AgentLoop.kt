@@ -7,11 +7,22 @@ import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.screen.ScreenshotSizer
 import dev.jetstream.core.screen.Size
+import dev.jetstream.core.tools.AgentAction
 import dev.jetstream.core.tools.ParseResult
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolInputParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -29,12 +40,24 @@ sealed interface AgentEvent {
     data class ToolFinished(val call: ToolCall, val outcome: ToolOutcome) : AgentEvent
     /** Tokens one model request used. Refused and cut-off requests are billed too, so they report as well. */
     data class Used(val usage: Usage) : AgentEvent
+    data class PlanUpdated(val items: List<PlanItem>) : AgentEvent
+    /** The reply that was streaming was thrown away because the user spoke; its text must not be kept. */
+    data object ReplyDiscarded : AgentEvent
+    data class Paused(val paused: Boolean) : AgentEvent
     data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
 }
+
+/** What [AgentLoop.heard] did with an utterance. */
+enum class Heard { DELIVERED, STOPPED, PAUSED, RESUMED }
 
 /**
  * The agent loop: request -> model -> tool calls in order -> one fresh screenshot and element
  * list on the tool results -> model, until the model stops calling tools or the step cap is hit.
+ *
+ * The user can talk while a task runs. [userSpeaking] holds the next action back, and a finished
+ * utterance ([heard], [inject]) reaches the model at once: a reply that is still streaming is
+ * cancelled and the turn is sent again with the utterance added, and actions of a batch that have
+ * not started are skipped. The task itself is never restarted.
  *
  * Cancel by cancelling the coroutine that called [run]. Tool calls the model made but never got
  * an answer to are answered at the start of the next [run], so the history stays well-formed.
@@ -51,22 +74,104 @@ class AgentLoop(
 ) {
     private val executor = ToolExecutor(device, policy, askUser, riskGate, confirm)
     private val running = Mutex()
-    private val injected = ConcurrentLinkedQueue<String>()
+    private class Said(val text: String, val spoken: Boolean)
+
+    private val injected = ConcurrentLinkedQueue<Said>()
+    private val arrivals = MutableStateFlow(0)
+    private val speaking = MutableStateFlow(false)
+    private val paused = MutableStateFlow(false)
+    @Volatile
+    private var runJob: Job? = null
     private var owed: List<ToolResult> = emptyList()
     private var mapper: CoordinateMapper? = null
 
-    /** Adds a user message that the model sees at the next step boundary of the running task. */
-    fun inject(text: String) {
-        if (text.isNotBlank()) injected += text.trim()
+    /** Adds a user message to the running task. [spoken] marks it as heard through the microphone mid-task. */
+    fun inject(text: String, spoken: Boolean = false) {
+        if (text.isBlank()) return
+        injected += Said(text.trim(), spoken)
+        arrivals.update { it + 1 }
+    }
+
+    /** True from the moment the recognizer hears speech until the final transcript is in. */
+    fun userSpeaking(active: Boolean) {
+        speaking.value = active
+    }
+
+    /**
+     * A finished utterance heard during a task. Stop, wait and go on act here and never reach the
+     * model; everything else is delivered to it, and what it means is the model's call.
+     */
+    fun heard(utterance: String): Heard {
+        speaking.value = false
+        return when (SpokenCommand.of(utterance)) {
+            SpokenCommand.STOP -> {
+                runJob?.cancel()
+                Heard.STOPPED
+            }
+            SpokenCommand.PAUSE -> {
+                setPaused(true)
+                Heard.PAUSED
+            }
+            SpokenCommand.RESUME -> if (paused.value) {
+                setPaused(false)
+                Heard.RESUMED
+            } else {
+                inject(utterance, spoken = true)
+                Heard.DELIVERED
+            }
+            null -> {
+                inject(utterance, spoken = true)
+                Heard.DELIVERED
+            }
+        }
+    }
+
+    private fun setPaused(value: Boolean) {
+        if (paused.value == value) return
+        paused.value = value
+        onEvent(AgentEvent.Paused(value))
     }
 
     suspend fun run(request: String): AgentOutcome {
         check(running.tryLock()) { "a task is already running" }
         try {
             injected.clear()
+            speaking.value = false
+            paused.value = false
+            runJob = currentCoroutineContext()[Job]
             return loop(UserTurn(owed.map(::withoutImages), listOf(Part.Text(request)) + observe()))
         } finally {
+            runJob = null
+            paused.value = false
             running.unlock()
+        }
+    }
+
+    /** Waits out a pause, and gives a user who has started talking a moment to finish the sentence. */
+    private suspend fun hold() {
+        while (true) {
+            paused.first { !it }
+            if (!speaking.value) return
+            if (withTimeoutOrNull(config.speechHoldMs) { speaking.first { !it } } == null) speaking.value = false
+            if (!paused.value) return
+        }
+    }
+
+    /** Null when the user finished saying something while the reply was on its way. */
+    private suspend fun sendUnlessInterrupted(turn: UserTurn): ModelTurn? = coroutineScope {
+        val before = arrivals.value
+        val request = async { session.send(turn) { onEvent(AgentEvent.AssistantText(it)) } }
+        val watcher = launch {
+            arrivals.first { it != before }
+            request.cancel()
+        }
+        try {
+            request.await()
+        } catch (e: CancellationException) {
+            ensureActive()
+            null
+        } finally {
+            watcher.cancel()
         }
     }
 
@@ -74,12 +179,18 @@ class AgentLoop(
         var turn = first
         var steps = 0
         while (true) {
-            onEvent(AgentEvent.Thinking(steps + 1))
             owed = turn.toolResults
+            hold()
+            turn = turn.copy(parts = turn.parts + drainInjected())
+            onEvent(AgentEvent.Thinking(steps + 1))
             val reply = try {
-                session.send(turn) { onEvent(AgentEvent.AssistantText(it)) }
+                sendUnlessInterrupted(turn)
             } catch (e: ModelException) {
                 return AgentOutcome.Failed(e.userMessage)
+            }
+            if (reply == null) {
+                onEvent(AgentEvent.ReplyDiscarded)
+                continue
             }
             if (!reply.usage.isEmpty) onEvent(AgentEvent.Used(reply.usage))
             when (reply.stop) {
@@ -123,6 +234,11 @@ class AgentLoop(
         try {
             for ((index, call) in calls.withIndex()) {
                 if (index > 0) delay(BETWEEN_TOOLS_MS)
+                hold()
+                if (injected.isNotEmpty()) {
+                    results += calls.drop(index).map { ToolResult(it.id, listOf(Part.Text(SKIPPED_FOR_SPEECH)), isError = true) }
+                    break
+                }
                 onEvent(AgentEvent.ToolStarted(call))
                 val outcome = executeOne(call)
                 onEvent(AgentEvent.ToolFinished(call, outcome))
@@ -142,7 +258,9 @@ class AgentLoop(
         return when (val parsed = ToolInputParser(size).parse(call)) {
             is ParseResult.Invalid -> ToolOutcome("Invalid input: ${parsed.reason}", isError = true)
             is ParseResult.Ok -> try {
-                executor.execute(parsed.action, mapper)
+                executor.execute(parsed.action, mapper).also {
+                    if (parsed.action is AgentAction.UpdatePlan) onEvent(AgentEvent.PlanUpdated(parsed.action.items))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -184,12 +302,19 @@ class AgentLoop(
     }
 
     private fun drainInjected(): List<Part> = buildList {
-        while (true) add(Part.Text("The user says: " + (injected.poll() ?: break)))
+        while (true) {
+            val said = injected.poll() ?: break
+            add(Part.Text((if (said.spoken) SPOKEN_PREFIX else TYPED_PREFIX) + said.text))
+        }
     }
 
     private fun withoutImages(result: ToolResult) = result.copy(parts = result.parts.filterIsInstance<Part.Text>())
 
-    private companion object {
-        const val BETWEEN_TOOLS_MS = 150L
+    companion object {
+        private const val BETWEEN_TOOLS_MS = 150L
+        private const val TYPED_PREFIX = "The user says: "
+        const val SPOKEN_PREFIX = "The user said aloud while you were working: "
+        const val SKIPPED_FOR_SPEECH =
+            "Not run: the user spoke before this action started. Read what they said, look at the screen, then decide again."
     }
 }

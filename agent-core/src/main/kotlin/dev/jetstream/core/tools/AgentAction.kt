@@ -1,5 +1,7 @@
 package dev.jetstream.core.tools
 
+import dev.jetstream.core.agent.PlanItem
+
 /** A tool call exactly as the model produced it. Input values are untrusted until parsed. */
 data class ToolCall(val id: String, val name: String, val input: Map<String, Any?>)
 
@@ -24,4 +26,5 @@ sealed interface AgentAction {
     data class Wait(val ms: Long) : AgentAction
     data object TakeScreenshot : AgentAction
     data class AskUser(val question: String) : AgentAction
+    data class UpdatePlan(val items: List<PlanItem>) : AgentAction
 }

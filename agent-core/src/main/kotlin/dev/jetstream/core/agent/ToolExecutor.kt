@@ -61,13 +61,15 @@ class ToolExecutor(
                 if (answer.isNullOrEmpty()) ToolOutcome("The user did not answer. Do not proceed with that step.", isError = true)
                 else ToolOutcome("The user answered: $answer")
             }
+            is AgentAction.UpdatePlan -> ToolOutcome("Plan shown to the user.")
         }
     }
 
     /** Leaving a protected app, waiting and talking to the user stay possible; nothing else does. */
     private suspend fun blockedReason(action: AgentAction): String? {
         val allowedAnywhere = when (action) {
-            is AgentAction.Wait, is AgentAction.AskUser, is AgentAction.OpenApp, AgentAction.TakeScreenshot -> true
+            is AgentAction.Wait, is AgentAction.AskUser, is AgentAction.OpenApp, is AgentAction.UpdatePlan,
+            AgentAction.TakeScreenshot -> true
             is AgentAction.PressKey -> action.key == Key.HOME || action.key == Key.BACK || action.key == Key.RECENTS
             else -> false
         }
