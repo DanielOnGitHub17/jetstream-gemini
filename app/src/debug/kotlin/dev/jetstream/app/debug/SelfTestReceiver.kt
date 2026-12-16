@@ -30,8 +30,9 @@ import java.io.IOException
  * `selftest-script.json` from the app's external files directory instead of the built-in script:
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
  * With `--es say "some request"` it sends that request to the selected engine instead, as if typed;
- * `--ez fresh true` starts a new conversation first, and `--es model`, `--es effort`, `--ez fast`, `--ez think`, `--ez instant` and
- * `--ei long_edge` change those settings first, which is how the benchmark compares them.
+ * `--ez fresh true` starts a new conversation first, and `--es model`, `--es effort`, `--ez fast`, `--ez think`, `--ez instant`,
+ * `--ez shortcuts` and `--ei long_edge` change those settings first, which is how the benchmark compares them.
+ * With `--es forget "some request"` it drops the learned shortcut for that request, if there is one.
  * With `--ez demo true` it runs the plan demo; `--es scenario search` picks the search demo, and
  * `--ez voice false` leaves out the plan demo's own simulated interruption so one can be sent by hand.
  * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
@@ -56,6 +57,7 @@ class SelfTestReceiver : BroadcastReceiver() {
                 fastMode = if (intent.hasExtra("fast")) intent.getBooleanExtra("fast", false) else s.fastMode,
                 screenshotLongEdge = intent.getIntExtra("long_edge", s.screenshotLongEdge),
                 instantCommands = if (intent.hasExtra("instant")) intent.getBooleanExtra("instant", true) else s.instantCommands,
+                learnedShortcuts = if (intent.hasExtra("shortcuts")) intent.getBooleanExtra("shortcuts", true) else s.learnedShortcuts,
                 speechSorting = intent.getStringExtra("sorting")?.let { n -> dev.jetstream.app.settings.SpeechSorting.entries.firstOrNull { it.name.equals(n, true) } } ?: s.speechSorting,
                 voiceEngine = intent.getStringExtra("voice")?.let { n -> dev.jetstream.app.settings.VoiceEngine.entries.firstOrNull { it.name.equals(n, true) } } ?: s.voiceEngine,
                 showText = if (intent.hasExtra("show_text")) intent.getBooleanExtra("show_text", false) else s.showText,
@@ -93,6 +95,10 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
         if (intent.getBooleanExtra("dump", false)) {
             dump()
+            return
+        }
+        intent.getStringExtra("forget")?.let { request ->
+            Log.i(TAG, "shortcut forgotten: ${(context.applicationContext as JetStreamApp).shortcuts.forget(request)}")
             return
         }
         intent.getStringExtra("say")?.let { request ->

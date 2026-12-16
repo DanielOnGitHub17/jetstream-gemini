@@ -93,6 +93,8 @@ One turn of the loop:
 
 A few requests never reach the model at all: "open Clock", "go home", "go back", turning Do Not Disturb or the flashlight on or off, and turning dark theme, Wi-Fi, Bluetooth, airplane mode, location or battery saver on or off are carried out on the device at once ("Instant commands" in Settings). If the device does not have what such a command expects, the request goes to Claude as usual.
 
+A request that worked before is repeated without the model. JetStream saves the actions of a run that succeeded, and when you make the same request again in the same app it repeats them, as long as every screen on the way is the one that it expects. If one differs, Claude takes over from there. Each repeated action passes the same safety gate. [Learned shortcuts](docs/performance.md#learned-shortcuts) lists what is checked and what is never saved. You can turn this off or forget everything that was learned in Settings. It has not been tried on a device yet.
+
 Every task ends with a line saying where its time went (model, reading the screen, acting, waiting for the screen), and `adb logcat -s JetStream` has the same per step with token counts. [docs/performance.md](docs/performance.md) has the measurements, the benchmark script and what each change bought.
 
 You can talk over it: speaking or typing while a task runs is injected into the same task as a redirect.
@@ -145,6 +147,8 @@ While a task is running, and only then, JetStream sends to the provider you chos
 - screenshots (JPEG, downscaled; 1344 px on the long edge by default);
 - the list of on-screen elements: roles, visible text, content descriptions and positions, plus the package name of the app in front. This includes the status bar, so the names of apps with a notification icon showing are part of it.
 
+Learned shortcuts stay on the device and out of backups. They hold your request, the text that was typed and the labels that were tapped. If a repeat stops halfway, or you make another request after one, what was repeated is sent to the provider as part of the conversation.
+
 Each API key goes only to its own provider. With OpenRouter, both OpenRouter and the model host it picks receive all of the above. Nothing is captured from blocked apps, and JetStream does not type into password fields. There is no JetStream backend, no analytics and no crash reporting.
 
 Two optional features send a little more:
@@ -160,7 +164,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 137 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, sorting of speech heard mid-task, the direct commands, and the GPT-Live session against a mock server.
+**Unit tested** (`./gradlew test`, 185 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, sorting of speech heard mid-task, the direct commands, and the GPT-Live session against a mock server.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -215,6 +219,7 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 - **Much of Claude's side of plans and interruptions.** A redirection and a "do not change that one" both worked. Talk not meant for it, a remark that lands mid-batch, and stop or wait during a live task have only been exercised with the scripted stand-in.
 - **Physical devices other than one Pixel Tablet**, including the Galaxy S24 this is also aimed at. Samsung's One UI in particular may behave differently. The scripted demos are written for the stock emulator image in English and already miss one item on a real Pixel Tablet.
 - Hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
+- Learned shortcuts, including the new lines in the app that read pictures and switch states. The build machine had no Android SDK, so only `agent-core` was built and tested.
 - The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 
 **Speed, measured** (December 2026, details in [docs/performance.md](docs/performance.md)): on the real Pixel Tablet with Claude, "turn on dark theme" took 6.1 s through the model and 2.0 s as an instant command, and "open Settings and search for bluetooth" took 8.3 s. Turning Do Not Disturb on and off took 41.8 s, because that screen's main button has no accessible label. On the emulator the four benchmark tasks went from 73.8 s to about 46 s. Spoken requests were not timed: nobody spoke to the device.

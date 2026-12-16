@@ -22,6 +22,7 @@ import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.agent.Pricing
 import dev.jetstream.core.agent.LocalCommands
+import dev.jetstream.core.agent.Shortcuts
 import dev.jetstream.core.agent.SpokenCommand
 import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
@@ -101,7 +102,7 @@ data class RuntimeState(
  * Glue between the UI, voice, the accessibility service and the core agent loop. Everything here
  * runs on the main thread; the core does its own dispatching for network and device work.
  */
-class AgentRuntime(private val context: Context, private val settings: SettingsStore) {
+class AgentRuntime(private val context: Context, private val settings: SettingsStore, private val shortcuts: Shortcuts) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val voiceIn = VoiceInput(context) { settings.settings.value.speechSettleMs.toLong() }
     private val voiceOut by lazy { VoiceOutput(context) }
@@ -117,6 +118,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var confirmation: CompletableDeferred<Boolean>? = null
     private var taskUsage = Usage()
     private val taskSteps = ArrayList<StepTiming>()
+    private var taskRepeated: AgentEvent.Repeated? = null
     private var taskStartedAt = 0L
     private var toolStartedAt = 0L
     private var heardAt = 0L
@@ -257,7 +259,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     private fun demoLoop(device: DeviceController, current: AppSettings, session: ModelSession) =
-        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle)
+        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, onEvent = ::handle)
 
     /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
     fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
@@ -512,7 +514,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     private fun newLoop(device: DeviceController, session: ModelSession, current: AppSettings): AgentLoop =
-        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle).also {
+        AgentLoop(
+            device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm,
+            shortcuts.takeIf { current.learnedShortcuts }, ::handle,
+        ).also {
             loop = it
             loopSettings = current
             loopDevice = device
@@ -523,6 +528,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             var outcome: AgentOutcome? = null
             taskUsage = Usage()
             taskSteps.clear()
+            taskRepeated = null
             taskStartedAt = SystemClock.elapsedRealtime()
             running = agent
             mutableState.update { it.copy(plan = emptyList(), paused = false, alert = null) }
@@ -602,6 +608,15 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 }
                 Log.i(TAG, if (event.paused) "paused by voice" else "resumed by voice")
             }
+            is AgentEvent.Repeated -> {
+                taskRepeated = event
+                Log.i(
+                    TAG,
+                    "shortcut: repeated ${event.actions} actions in ${event.tookMs} ms, " +
+                        (event.stopped?.let { "then stopped: $it; asking the model" } ?: "finished"),
+                )
+            }
+            is AgentEvent.ShortcutNote -> Log.i(TAG, "shortcut: ${event.text}")
             is AgentEvent.Observed -> Unit
             is AgentEvent.StepTimed -> {
                 val t = event.timing
@@ -641,23 +656,30 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
 
     /** Where the task's time went, so a slow task can be told apart from a slow model or a slow screen. */
     private fun reportTiming() {
-        if (taskSteps.isEmpty()) return
+        val repeated = taskRepeated
+        if (taskSteps.isEmpty() && repeated == null) return
         val total = SystemClock.elapsedRealtime() - taskStartedAt
         val model = taskSteps.sumOf { it.replyMs }
         val screen = taskSteps.sumOf { it.observeMs }
         val acting = taskSteps.sumOf { it.actMs }
         val settling = taskSteps.sumOf { it.settleMs }
-        val actions = taskSteps.sumOf { it.tools.size }
+        val actions = taskSteps.sumOf { it.tools.size } + (repeated?.actions ?: 0)
+        val repeating = repeated?.tookMs ?: 0
         Log.i(
             TAG,
             "timing: task total=$total requests=${taskSteps.size} actions=$actions model=$model screen=$screen " +
-                "act=$acting settle=$settling other=${total - model - screen - acting - settling}",
+                "act=$acting settle=$settling repeat=$repeating other=${total - model - screen - acting - settling - repeating}",
         )
         fun s(ms: Long) = String.format(Locale.US, "%.1f s", ms / 1000.0)
+        if (taskSteps.isEmpty()) {
+            append(Speaker.SYSTEM, "Took ${s(total)} on the device, repeating $actions steps from last time, with no model request.")
+            return
+        }
         append(
             Speaker.SYSTEM,
             "Took ${s(total)} over ${taskSteps.size} requests: model ${s(model)}, reading the screen ${s(screen)}, " +
-                "acting ${s(acting)}, waiting for the screen ${s(settling)}.",
+                "acting ${s(acting)}, waiting for the screen ${s(settling)}" +
+                (if (repeated != null) ", trying the steps from last time ${s(repeating)}" else "") + ".",
         )
     }
 

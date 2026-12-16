@@ -24,10 +24,11 @@ class UiTreeReader(private val service: AccessibilityService) {
         // The window in use first, so that lists cut short for the model start with it and not with the status bar.
         val roots = service.windows
             .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
-            .sortedByDescending { it.isActive || it.isFocused }
-            .mapNotNull { it.root }
-            .ifEmpty { listOfNotNull(service.rootInActiveWindow) }
-        roots.forEach { collect(it, out, 0) }
+            .map { it to (it.isActive || it.isFocused) }
+            .sortedByDescending { (_, inUse) -> inUse }
+            .mapNotNull { (window, inUse) -> window.root?.let { it to inUse } }
+            .ifEmpty { listOfNotNull(service.rootInActiveWindow).map { it to true } }
+        roots.forEach { (root, inUse) -> collect(root, inUse, out, 0) }
         return out
     }
 
@@ -44,17 +45,17 @@ class UiTreeReader(private val service: AccessibilityService) {
         return service.windows.firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
     }
 
-    private fun collect(node: AccessibilityNodeInfo, out: MutableList<UiElement>, depth: Int) {
+    private fun collect(node: AccessibilityNodeInfo, inUse: Boolean, out: MutableList<UiElement>, depth: Int) {
         if (out.size >= MAX_ELEMENTS || depth > MAX_DEPTH) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !node.refresh()) return
-        if (node.isVisibleToUser) toElement(node)?.let(out::add)
+        if (node.isVisibleToUser) toElement(node, inUse)?.let(out::add)
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, out, depth + 1)
+            collect(child, inUse, out, depth + 1)
         }
     }
 
-    private fun toElement(node: AccessibilityNodeInfo): UiElement? {
+    private fun toElement(node: AccessibilityNodeInfo, inUse: Boolean): UiElement? {
         val label = when {
             node.isPassword -> ""
             !node.text.isNullOrBlank() && !node.isShowingHintText -> node.text.toString()
@@ -78,6 +79,8 @@ class UiTreeReader(private val service: AccessibilityService) {
             checked = node.isChecked,
             focused = node.isFocused,
             enabled = node.isEnabled,
+            state = listOfNotNull(node.stateDescription?.toString(), "selected".takeIf { node.isSelected }).joinToString(" "),
+            inUse = inUse,
         )
     }
 

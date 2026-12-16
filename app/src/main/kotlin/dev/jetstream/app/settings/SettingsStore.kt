@@ -77,6 +77,8 @@ data class AppSettings(
     val thinking: Boolean = false,
     /** Carries out "open Clock", "go home" and a few common switches on the device, with no model request. */
     val instantCommands: Boolean = true,
+    /** Saves the actions of a request that worked and repeats them when the same request is made again. */
+    val learnedShortcuts: Boolean = true,
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
@@ -161,6 +163,7 @@ class SettingsStore(context: Context) {
             .putBoolean("confirmRisky", s.confirmRisky)
             .putBoolean("thinking", s.thinking)
             .putBoolean("instantCommands", s.instantCommands)
+            .putBoolean("learnedShortcuts", s.learnedShortcuts)
             .putBoolean("strictApprovals", s.strictApprovals)
             .putString("riskyTerms", s.riskyTerms)
             .putBoolean("handsFree", s.handsFree)
@@ -186,6 +189,7 @@ class SettingsStore(context: Context) {
             fastMode = prefs.getBoolean("fastMode", d.fastMode),
             thinking = prefs.getBoolean("thinking", d.thinking),
             instantCommands = prefs.getBoolean("instantCommands", d.instantCommands),
+            learnedShortcuts = prefs.getBoolean("learnedShortcuts", d.learnedShortcuts),
             screenshotLongEdge = prefs.getInt("screenshotLongEdge", d.screenshotLongEdge).coerceIn(640, 2576),
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,

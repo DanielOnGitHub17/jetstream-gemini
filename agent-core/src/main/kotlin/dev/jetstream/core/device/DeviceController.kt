@@ -20,7 +20,14 @@ data class UiElement(
     val checked: Boolean = false,
     val focused: Boolean = false,
     val enabled: Boolean = true,
+    /** State the app describes in words, such as "On" for a tile or "Selected" for a tab. */
+    val state: String = "",
+    /** True in the window the user is working in, false in the status bar, the keyboard and what lies behind. */
+    val inUse: Boolean = true,
 )
+
+/** A rectangle of screenshot pixels. */
+data class PixelArea(val left: Int, val top: Int, val width: Int, val height: Int)
 
 data class AppInfo(val label: String, val packageName: String)
 
@@ -64,6 +71,9 @@ interface DeviceController {
 
     /** A JPEG of the current screen, downscaled to exactly [target]. */
     suspend fun screenshot(target: Size, jpegQuality: Int): Screenshot
+
+    /** The colours in [area] of [shot], row by row as ARGB. Null when this controller cannot read them back. */
+    suspend fun pixels(shot: Screenshot, area: PixelArea): IntArray? = null
 
     suspend fun uiTree(): List<UiElement>
 
