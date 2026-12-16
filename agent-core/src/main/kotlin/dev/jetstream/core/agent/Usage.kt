@@ -37,6 +37,8 @@ object Pricing {
         "claude-opus-5-5" to Rates(input = 4.0, output = 20.0, cacheRead = 0.20, fastMultiplier = 2.0),
         "claude-sonnet-5-5" to Rates(input = 2.0, output = 10.0, cacheRead = 0.10),
         "claude-haiku-5-5" to Rates(input = 0.10, output = 0.50, cacheRead = 0.01),
+        "gpt-6.1-terra" to Rates(input = 1.0, output = 5.0, cacheRead = 0.05),
+        "gpt-6-luna" to Rates(input = 0.10, output = 0.50, cacheRead = 0.01),
     )
 
     /** Null for a model with no known price. */

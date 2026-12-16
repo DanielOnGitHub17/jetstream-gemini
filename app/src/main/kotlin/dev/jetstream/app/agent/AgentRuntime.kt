@@ -23,6 +23,7 @@ import dev.jetstream.core.agent.LocalCommands
 import dev.jetstream.core.agent.SpokenCommand
 import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
+import dev.jetstream.core.agent.ModelSessions
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
 import dev.jetstream.core.demo.PlanDemoSession
@@ -151,7 +152,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             return
         }
         val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
-            ?: newLoop(device, ClaudeModelSession.create(key, current.agentConfig()), current)
+            ?: newLoop(device, ModelSessions.create(key, current.agentConfig()), current)
         start(agent, message)
     }
 

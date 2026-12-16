@@ -94,6 +94,7 @@ fun SettingsScreen(
                     listOf(
                         Provider.ANTHROPIC to "Anthropic, directly (api.anthropic.com)",
                         Provider.OPENROUTER to "OpenRouter (openrouter.ai), which passes them on to a model host and bills you",
+                        Provider.OPENAI to "OpenAI, directly (api.openai.com), for its GPT models",
                     ).forEach { (provider, label) ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -121,6 +122,21 @@ fun SettingsScreen(
                             label = { Text(Provider.OPENROUTER.defaultModel) },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         )
+                    } else if (settings.provider == Provider.OPENAI) {
+                        Hint("GPT models are an alternative engine. JetStream is built and tested mostly with Claude; see docs/performance.md for how they compare.")
+                        AgentConfig.OPENAI_MODELS.forEach { model ->
+                            Row(
+                                Modifier.fillMaxWidth().selectable(
+                                    selected = settings.openAiModel == model,
+                                    role = Role.RadioButton,
+                                    onClick = { onChange { it.copy(openAiModel = model) } },
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = settings.openAiModel == model, onClick = null, modifier = Modifier.padding(10.dp))
+                                Text(model, fontFamily = FontFamily.Monospace)
+                            }
+                        }
                     } else SpeedProfile.entries.forEach { profile ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -166,7 +182,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    if (settings.provider == Provider.ANTHROPIC) Toggle(
+                    if (settings.provider != Provider.OPENROUTER) Toggle(
                         "Think before each step",
                         "Slower. Haiku and Sonnet can skip it; Fable and Opus always think.",
                         settings.thinking,
@@ -276,7 +292,7 @@ fun SettingsScreen(
                             onValueChange = { key = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text(if (hasKey) "Replace key" else if (settings.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
+                            label = { Text(if (hasKey) "Replace key" else keyHint(settings.provider)) },
                             visualTransformation = PasswordVisualTransformation(),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -325,4 +341,10 @@ private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (B
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+internal fun keyHint(provider: Provider): String = when (provider) {
+    Provider.ANTHROPIC -> "sk-ant-…"
+    Provider.OPENROUTER -> "sk-or-…"
+    Provider.OPENAI -> "sk-…"
 }

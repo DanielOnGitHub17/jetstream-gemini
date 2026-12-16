@@ -47,7 +47,9 @@ class SelfTestReceiver : BroadcastReceiver() {
         val store = (context.applicationContext as JetStreamApp).settings
         store.update { s ->
             s.copy(
+                provider = provider(intent) ?: s.provider,
                 model = intent.getStringExtra("model")?.takeIf { it in AgentConfig.MODELS } ?: s.model,
+                openAiModel = intent.getStringExtra("model")?.takeIf { it in AgentConfig.OPENAI_MODELS } ?: s.openAiModel,
                 effort = intent.getStringExtra("effort")?.let { name -> Effort.entries.firstOrNull { it.name.equals(name, true) } } ?: s.effort,
                 fastMode = if (intent.hasExtra("fast")) intent.getBooleanExtra("fast", false) else s.fastMode,
                 screenshotLongEdge = intent.getIntExtra("long_edge", s.screenshotLongEdge),
@@ -57,11 +59,13 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun provider(intent: Intent): Provider? =
+        intent.getStringExtra("provider")?.let { name -> Provider.entries.firstOrNull { it.name.equals(name, true) } }
+
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
         if (intent.getBooleanExtra("import_key", false)) {
-            val provider = if (intent.getStringExtra("provider") == "openrouter") Provider.OPENROUTER else Provider.ANTHROPIC
-            importKey(context, provider)
+            importKey(context, provider(intent) ?: Provider.ANTHROPIC)
             return
         }
         intent.getStringExtra("speak")?.let { utterance ->
