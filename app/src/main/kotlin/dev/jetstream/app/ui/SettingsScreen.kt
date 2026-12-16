@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.jetstream.app.settings.AppSettings
+import dev.jetstream.app.settings.Engine
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.safety.SafetyPolicy
@@ -62,6 +63,26 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack) { Text("‹ Back") }
                     Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
+
+                Card {
+                    Title("Engine")
+                    listOf(
+                        Engine.CLAUDE to "Claude, with your Anthropic API key",
+                        Engine.DEMO to "Scripted demo: fixed steps, no AI model, no key",
+                    ).forEach { (engine, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.engine == engine,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(engine = engine) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.engine == engine, onClick = null, modifier = Modifier.padding(10.dp))
+                            Text(label)
+                        }
+                    }
                 }
 
                 Card {

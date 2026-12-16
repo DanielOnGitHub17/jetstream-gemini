@@ -19,7 +19,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** [DEMO] replaces the model with a fixed script, so the app can be tried without an API key. */
+enum class Engine { CLAUDE, DEMO }
+
 data class AppSettings(
+    val engine: Engine = Engine.CLAUDE,
     val model: String = AgentConfig.DEFAULT_MODEL,
     val effort: Effort = Effort.LOW,
     val fastMode: Boolean = false,
@@ -54,6 +58,7 @@ class SettingsStore(context: Context) {
         state.update(transform)
         val s = state.value
         prefs.edit()
+            .putString("engine", s.engine.name)
             .putString("model", s.model)
             .putString("effort", s.effort.name)
             .putBoolean("fastMode", s.fastMode)
@@ -68,6 +73,7 @@ class SettingsStore(context: Context) {
     private fun load(): AppSettings {
         val d = AppSettings()
         return AppSettings(
+            engine = runCatching { Engine.valueOf(prefs.getString("engine", d.engine.name)!!) }.getOrDefault(d.engine),
             model = prefs.getString("model", d.model)!!.takeIf { it in AgentConfig.MODELS } ?: d.model,
             effort = runCatching { Effort.valueOf(prefs.getString("effort", d.effort.name)!!) }.getOrDefault(d.effort),
             fastMode = prefs.getBoolean("fastMode", d.fastMode),

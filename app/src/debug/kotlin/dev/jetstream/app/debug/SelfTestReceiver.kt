@@ -17,7 +17,8 @@ import java.io.IOException
  * Starts the device self-test. With `--ez custom true` it runs the tool calls in
  * `selftest-script.json` from the app's external files directory instead of the built-in script:
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
- * With `--es say "some request"` it sends that request to the real model instead, as if typed.
+ * With `--es say "some request"` it sends that request to the selected engine instead, as if typed.
+ * With `--ez demo true` it runs the scripted demo.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,6 +26,10 @@ class SelfTestReceiver : BroadcastReceiver() {
         intent.getStringExtra("say")?.let { request ->
             Log.i(TAG, "debug request: $request")
             runtime.submit(request)
+            return
+        }
+        if (intent.getBooleanExtra("demo", false)) {
+            Log.i(TAG, "debug demo started=${runtime.runDemo()}")
             return
         }
         if (!intent.getBooleanExtra("custom", false)) {

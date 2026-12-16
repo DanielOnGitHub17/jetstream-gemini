@@ -26,7 +26,13 @@ Open JetStream and work down the **Get set up** checklist:
 
 Then tap the mic on the floating pill (or type in the app) and ask for something. To stop it at any moment, press **STOP** on the pill or press **volume-down twice**.
 
-No API key yet? Debug builds have a key-free self-test under Settings, "Run device self-test", that shows the device-control half working. [CONTRIBUTING.md](CONTRIBUTING.md) has the adb version.
+### No API key yet? Watch the scripted demo
+
+Under step 3, tap **No key yet? Watch a scripted demo instead**, then **Run the demo** (or pick the Demo engine in Settings). JetStream opens Settings, scrolls the list, finds the search box by reading the screen, types "dark", reads how many results came back, closes search and goes home.
+
+The demo is **scripted, not AI**. A fixed script stands in for Claude, no network request is made, and whatever you type or say in demo mode runs the same steps. Everything underneath is the real thing: the script receives the same screenshot description Claude would, answers with the same tool calls, and finds its targets from the live element list, so it works on phones and tablets without hard-coded coordinates. It is written for stock Android Settings in English; on other devices it skips the steps whose targets it cannot find.
+
+Debug builds also have a key-free self-test under Settings, "Run device self-test". [CONTRIBUTING.md](CONTRIBUTING.md) has the adb version of both.
 
 ## How it works
 

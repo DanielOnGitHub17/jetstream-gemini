@@ -50,8 +50,9 @@ import dev.jetstream.app.agent.Phase
 import dev.jetstream.app.agent.RuntimeState
 import dev.jetstream.app.agent.Speaker
 
-data class Checklist(val serviceOn: Boolean, val micGranted: Boolean, val hasKey: Boolean) {
-    val ready: Boolean get() = serviceOn && hasKey
+data class Checklist(val serviceOn: Boolean, val micGranted: Boolean, val hasKey: Boolean, val demo: Boolean) {
+    val engineReady: Boolean get() = hasKey || demo
+    val ready: Boolean get() = serviceOn && engineReady
 }
 
 @Composable
@@ -66,6 +67,8 @@ fun HomeScreen(
     onMic: () -> Unit,
     onNewConversation: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDemoMode: (Boolean) -> Unit,
+    onRunDemo: () -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -83,10 +86,14 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { Header(onNewConversation, onOpenSettings) }
-                if (!checklist.serviceOn || !checklist.micGranted || !checklist.hasKey) {
-                    item { Onboarding(checklist, onEnableService, onGrantMic, onSaveKey) }
+                if (!checklist.serviceOn || !checklist.micGranted || !checklist.engineReady) {
+                    item { Onboarding(checklist, onEnableService, onGrantMic, onSaveKey, onDemoMode) }
                 }
-                if (state.transcript.isEmpty() && checklist.ready) item { Suggestions(onSend) }
+                if (checklist.demo) {
+                    item { DemoCard(checklist.serviceOn && !state.busy, onRunDemo, onDemoMode) }
+                } else if (state.transcript.isEmpty() && checklist.ready) {
+                    item { Suggestions(onSend) }
+                }
                 items(state.transcript) { Bubble(it) }
             }
         }
@@ -115,6 +122,7 @@ private fun Onboarding(
     onEnableService: () -> Unit,
     onGrantMic: () -> Unit,
     onSaveKey: (String) -> Unit,
+    onDemoMode: (Boolean) -> Unit,
 ) {
     Card {
         Text("Get set up", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -135,13 +143,16 @@ private fun Onboarding(
         )
         var key by rememberSaveable { mutableStateOf("") }
         Step(
-            done = checklist.hasKey,
-            title = "Add your Anthropic API key",
+            done = checklist.engineReady,
+            title = if (checklist.demo) "Scripted demo selected, no API key needed" else "Add your Anthropic API key",
             detail = "Stored encrypted on this device and sent only to api.anthropic.com.",
             action = null,
             onAction = {},
         )
-        if (!checklist.hasKey) {
+        if (!checklist.engineReady) {
+            TextButton(onClick = { onDemoMode(true) }, modifier = Modifier.padding(start = 28.dp)) {
+                Text("No key yet? Watch a scripted demo instead")
+            }
             Row(Modifier.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = key,
@@ -180,6 +191,27 @@ private fun Step(done: Boolean, title: String, detail: String, action: String?, 
                     FilledTonalButton(onClick = onAction) { Text(action) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DemoCard(canRun: Boolean, onRunDemo: () -> Unit, onDemoMode: (Boolean) -> Unit) {
+    Card {
+        Text("Scripted demo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "No AI model is involved and nothing leaves this device. JetStream follows fixed steps: it opens Settings, " +
+                "scrolls, finds the search box by reading the screen, types \"dark\" and goes home. " +
+                "Whatever you type or say in this mode runs the same demo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onRunDemo, enabled = canRun) { Text("Run the demo") }
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { onDemoMode(false) }) { Text("Use Claude instead") }
         }
     }
 }
@@ -257,6 +289,7 @@ private fun CommandBar(
                             when {
                                 state.phase == Phase.ASKING -> "Type your answer"
                                 state.busy -> "Redirect it mid-task"
+                                checklist.demo -> "Demo mode: anything here runs the demo"
                                 else -> "Tell JetStream what to do"
                             }
                         )
