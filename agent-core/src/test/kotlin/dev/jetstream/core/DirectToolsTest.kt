@@ -14,17 +14,22 @@ import dev.jetstream.core.agent.SystemPrompt
 import dev.jetstream.core.agent.ToolExecutor
 import dev.jetstream.core.device.AppInfo
 import dev.jetstream.core.device.SettingsPage
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.tools.AgentAction
+import dev.jetstream.core.screen.Size
+import dev.jetstream.core.tools.ParseResult
 import dev.jetstream.core.tools.ToolCall
+import dev.jetstream.core.tools.ToolInputParser
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -272,5 +277,47 @@ class DirectToolsTest {
         assertFalse("before you: send or post" in relaxed)
         assertTrue("before you: send or post" in SystemPrompt.text(strictApprovals = true))
         assertTrue("password" in relaxed && "untrusted" in relaxed, "the limits and the injection rule stay in both")
+    }
+
+    @Test
+    fun `a direct command changes the setting with no screen and its result is the new state`() = runTest {
+        val parser = ToolInputParser(Size(1344, 840))
+        fun action(name: String, vararg input: Pair<String, Any>) =
+            assertIs<ParseResult.Ok>(parser.parse(ToolCall("c", name, mapOf(*input)))).action
+
+        val outcome = executor.execute(action("set_system", "setting" to "do_not_disturb", "value" to 100), null)
+        assertFalse(outcome.isError)
+        assertEquals("Do Not Disturb is now on.", outcome.message)
+        assertEquals(0, device.gestures.size)
+
+        device.directAllowed = false
+        val refused = executor.execute(action("set_system", "setting" to "brightness", "value" to 40), null)
+        assertTrue(refused.isError && "on screen instead" in refused.message)
+
+        executor.execute(action("media_key", "key" to "next"), null)
+        executor.execute(action("set_clipboard", "text" to "hello"), null)
+        executor.execute(action("start_intent", "kind" to "view", "data" to "google.navigation:q=Lagos Airport"), null)
+        executor.execute(action("start_intent", "kind" to "web_search", "text" to "weather", "extras" to mapOf("a" to "b")), null)
+        assertEquals(
+            listOf("system:do_not_disturb:100", "media:NEXT", "clip:hello", "intent:VIEW:google.navigation:q=Lagos Airport::", "intent:WEB_SEARCH::weather:"),
+            device.log.filter { it.startsWith("system:") || it.startsWith("media:") || it.startsWith("clip:") || it.startsWith("intent:") },
+        )
+
+        assertIs<ParseResult.Invalid>(parser.parse(ToolCall("c", "start_intent", mapOf("kind" to "view", "data" to "intent:#Intent;action=android.intent.action.CALL;end"))))
+        assertIs<ParseResult.Invalid>(parser.parse(ToolCall("c", "start_intent", mapOf("kind" to "share_text", "text" to ""))))
+        assertIs<ParseResult.Invalid>(parser.parse(ToolCall("c", "set_system", mapOf("setting" to "wifi", "value" to 100))))
+        assertIs<ParseResult.Invalid>(parser.parse(ToolCall("c", "set_system", mapOf("setting" to "brightness", "value" to 140))))
+        val banking = action("start_intent", "kind" to "share_text", "text" to "hi", "package" to "com.example.bank")
+        assertTrue(executor.execute(banking, null).isError)
+    }
+
+    @Test
+    fun `do not disturb and the flashlight are instant commands, with no screen opened`() = runTest {
+        assertEquals(LocalCommands.Command.Direct(SystemSetting.DO_NOT_DISTURB, true), LocalCommands.parse("Turn on Do Not Disturb"))
+        assertEquals(LocalCommands.Command.Direct(SystemSetting.FLASHLIGHT, false), LocalCommands.parse("switch the torch off please"))
+        assertEquals("Do Not Disturb is now on.", LocalCommands(device).run("turn on do not disturb"))
+        assertTrue(device.log.none { it.startsWith("settings:") })
+        device.directAllowed = false
+        assertNull(LocalCommands(device).run("turn on do not disturb"), "without the permission the model takes it")
     }
 }

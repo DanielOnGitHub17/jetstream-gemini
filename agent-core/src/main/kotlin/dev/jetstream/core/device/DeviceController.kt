@@ -24,6 +24,36 @@ data class UiElement(
 
 data class AppInfo(val label: String, val packageName: String)
 
+/** Things the device can be told to do outright, with no screen to work through. Switches take 0 or 100. */
+enum class SystemSetting(val wire: String, val title: String, val isSwitch: Boolean) {
+    DO_NOT_DISTURB("do_not_disturb", "Do Not Disturb", true),
+    FLASHLIGHT("flashlight", "The flashlight", true),
+    BRIGHTNESS("brightness", "Screen brightness", false),
+    MEDIA_VOLUME("media_volume", "Media volume", false),
+    RING_VOLUME("ring_volume", "Ring volume", false),
+    ALARM_VOLUME("alarm_volume", "Alarm volume", false);
+
+    companion object {
+        fun of(wire: String): SystemSetting? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** How a direct command ended: [state] is what the device reports afterwards, or why it could not be done. */
+data class DirectResult(val ok: Boolean, val state: String)
+
+enum class MediaKey { PLAY_PAUSE, NEXT, PREVIOUS }
+
+enum class IntentKind { VIEW, WEB_SEARCH, SHARE_TEXT, NEW_CALENDAR_EVENT }
+
+/** A request to another app, built from a short list of kinds that only open something for the user to finish. */
+data class IntentRequest(
+    val kind: IntentKind,
+    val data: String = "",
+    val text: String = "",
+    val packageName: String = "",
+    val extras: Map<String, String> = emptyMap(),
+)
+
 enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS }
 
 enum class SetTextResult { OK, NO_FOCUSED_FIELD, PASSWORD_FIELD, FAILED }
@@ -64,6 +94,16 @@ interface DeviceController {
 
     /** Opens a link in whichever app handles it. False when none does. */
     suspend fun openUrl(url: String): Boolean = false
+
+    /** Changes [setting] without going through a screen. [value] is 0 to 100; a switch is off at 0 and on otherwise. */
+    suspend fun setSystem(setting: SystemSetting, value: Int): DirectResult =
+        DirectResult(false, "It cannot be changed directly on this device.")
+
+    suspend fun mediaKey(key: MediaKey): Boolean = false
+
+    suspend fun startIntent(request: IntentRequest): Boolean = false
+
+    suspend fun setClipboard(text: String): Boolean = false
 
     /**
      * Returns once the screen has stopped changing for [quietMs], or after [maxMs] at the latest.

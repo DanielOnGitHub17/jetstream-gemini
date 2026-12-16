@@ -134,9 +134,9 @@ class ClaudeModelSessionTest {
         assertTrue("untrusted" in body["system"][0]["text"].asText())
 
         val tools = body["tools"]
-        assertEquals(22, tools.size())
+        assertEquals(26, tools.size())
         tools.forEach { tool ->
-            assertEquals(tool["name"].asText() !in setOf("wait", "screenshot"), tool["strict"].asBoolean(), tool["name"].asText())
+            assertEquals(tool["name"].asText() !in setOf("wait", "screenshot", "set_system", "media_key", "start_intent", "set_clipboard"), tool["strict"].asBoolean(), tool["name"].asText())
             assertEquals("object", tool["input_schema"]["type"].asText())
             assertFalse(tool["input_schema"]["additionalProperties"].asBoolean(true))
             assertEquals(tool["input_schema"]["properties"].size(), tool["input_schema"]["required"].size())
@@ -166,7 +166,7 @@ class ClaudeModelSessionTest {
         assertEquals("", betaHeaders.single())
         assertEquals("low", body["output_config"]["effort"].asText())
         assertEquals("ephemeral", body["cache_control"]["type"].asText())
-        assertEquals(22, body["tools"].size())
+        assertEquals(26, body["tools"].size())
         assertEquals(0.0125, reply.usage.costUsd)
     }
 

@@ -1,7 +1,10 @@
 package dev.jetstream.core.tools
 
 import dev.jetstream.core.agent.PlanStatus
+import dev.jetstream.core.device.IntentKind
+import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.SettingsPage
+import dev.jetstream.core.device.SystemSetting
 
 /** A tool definition: name, description and a strict JSON schema, as plain maps. */
 data class ToolSpec(val name: String, val description: String, val inputSchema: Map<String, Any>, val strict: Boolean = true)
@@ -29,6 +32,17 @@ object ToolCatalog {
     const val SET_TIMER = "set_timer"
     const val SET_ALARM = "set_alarm"
     const val OPEN_URL = "open_url"
+    const val SET_SYSTEM = "set_system"
+    const val MEDIA_KEY = "media_key"
+    const val START_INTENT = "start_intent"
+    const val SET_CLIPBOARD = "set_clipboard"
+
+    val SYSTEM_SETTINGS: List<String> = SystemSetting.entries.map { it.wire }
+    val MEDIA_KEYS: List<String> = MediaKey.entries.map { it.name.lowercase() }
+    val INTENT_KINDS: List<String> = IntentKind.entries.map { it.name.lowercase() }
+
+    /** What a view intent may carry: the link schemes, plus turn-by-turn navigation and an app's store page. */
+    val VIEW_SCHEMES: List<String> = listOf("https", "http", "geo", "mailto", "sms", "smsto", "tel", "google.navigation", "market")
 
     /** Links that only open something for the user to look at or finish; none of them sends or calls by itself. */
     val URL_SCHEMES: List<String> = listOf("https", "http", "geo", "mailto", "sms", "smsto", "tel")
@@ -115,10 +129,51 @@ object ToolCatalog {
             obj("url" to described(string, "The full link, starting with https:, http:, geo:, mailto:, sms:, smsto: or tel:")),
         ),
         ToolSpec(
+            SET_SYSTEM,
+            "Change a system setting outright, with no screen involved: do_not_disturb and flashlight (value 0 for off, " +
+                "100 for on), brightness, media_volume, ring_volume and alarm_volume (value 0 to 100, a percentage). " +
+                "The result states what the device reports afterwards. Always prefer this to opening Settings or Quick " +
+                "Settings for these. If it reports that it cannot, do it on screen instead.",
+            obj(
+                "setting" to mapOf("type" to "string", "enum" to SYSTEM_SETTINGS),
+                "value" to described(integer, "0 to 100"),
+            ),
+            strict = false,
+        ),
+        ToolSpec(
+            MEDIA_KEY,
+            "Press a media button for whatever is playing: play_pause, next or previous. No screen involved.",
+            obj("key" to mapOf("type" to "string", "enum" to MEDIA_KEYS)),
+            strict = false,
+        ),
+        ToolSpec(
+            START_INTENT,
+            "Hand a request straight to another app instead of opening it and tapping through it. view opens data (a link: " +
+                "https, geo:0,0?q=place, google.navigation:q=destination to start directions, mailto:, sms:, tel:, market:). " +
+                "web_search searches the web for text. share_text opens the share sheet, or the app named in package, with text. " +
+                "new_calendar_event opens a new event titled text; extras may hold beginTime and endTime (milliseconds since " +
+                "1970), eventLocation and description. Nothing is sent, called or saved until a later action does it. Look at " +
+                "the screen afterwards.",
+            obj(
+                "kind" to mapOf("type" to "string", "enum" to INTENT_KINDS),
+                "data" to described(string, "The link for view; otherwise an empty string"),
+                "text" to described(string, "The search, the text to share or the event title; otherwise an empty string"),
+                "package" to described(string, "The package name of the app that must handle it, or an empty string for the default app"),
+                "extras" to mapOf("type" to "object", "additionalProperties" to string, "description" to "Extra named values, all as strings; usually empty"),
+            ),
+            strict = false,
+        ),
+        ToolSpec(
+            SET_CLIPBOARD,
+            "Put text on the clipboard, ready to paste. No screen involved.",
+            obj("text" to string),
+            strict = false,
+        ),
+        ToolSpec(
             FINISH,
             "End the task without another look at the screen. Only valid as the last call of a turn whose " +
                 "other calls all confirm their own result: open_app, open_settings, set_toggle, set_timer, " +
-                "set_alarm, press_key, wait and update_plan. If every one of them succeeds, the message is spoken and the task ends " +
+                "set_alarm, set_system, media_key, set_clipboard, press_key, wait and update_plan. If every one of them succeeds, the message is spoken and the task ends " +
                 "at once; if any fails, or the turn holds any other kind of action, you get the screen back as usual.",
             obj("message" to described(string, "One short spoken sentence saying what was done, worded for the case where all of it worked")),
         ),

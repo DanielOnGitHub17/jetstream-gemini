@@ -69,6 +69,28 @@ fun SettingsScreen(
                 }
 
                 Card {
+                    Title("Direct controls")
+                    Hint("Two things JetStream can do instantly, without working through a settings screen, once you allow them here. Without them it still does both, on screen and more slowly. The status below is as of opening this page.")
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val controls = androidx.compose.runtime.remember { dev.jetstream.app.service.DirectControls(context) }
+                    listOf(
+                        Triple("Do Not Disturb", controls.canSetDoNotDisturb, android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                        Triple("Brightness (change system settings)", controls.canWriteSettings, android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS),
+                    ).forEach { (name, granted, action) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (granted) "$name: allowed" else "$name: not allowed yet", Modifier.weight(1f))
+                            if (!granted) TextButton(onClick = {
+                                val intent = android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (action == android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS) {
+                                    intent.data = android.net.Uri.parse("package:" + context.packageName)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }) { Text("Allow") }
+                        }
+                    }
+                }
+
+                Card {
                     Title("Engine")
                     listOf(
                         Engine.CLAUDE to "Claude, with your own API key",

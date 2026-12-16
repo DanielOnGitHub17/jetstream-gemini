@@ -393,7 +393,7 @@ class AgentLoop(
         private const val BETWEEN_TOOLS_MAX_MS = 400L
         private val SELF_CONFIRMING = setOf(
             ToolCatalog.OPEN_APP, ToolCatalog.OPEN_SETTINGS, ToolCatalog.SET_TOGGLE, ToolCatalog.SET_TIMER,
-            ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY,
+            ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY, ToolCatalog.SET_SYSTEM, ToolCatalog.MEDIA_KEY, ToolCatalog.SET_CLIPBOARD,
             ToolCatalog.WAIT, ToolCatalog.UPDATE_PLAN,
         )
         private val RUN_AFTER_FAILURE = setOf(ToolCatalog.UPDATE_PLAN, ToolCatalog.FINISH)
