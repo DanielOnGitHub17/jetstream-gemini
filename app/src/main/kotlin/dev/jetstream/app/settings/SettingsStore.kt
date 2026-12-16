@@ -86,11 +86,13 @@ data class AppSettings(
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     /** Off by default: only deleting stops for a yes. On adds sending, posting and paying. */
     val strictApprovals: Boolean = false,
-    val handsFree: Boolean = false,
+    /** One tap on the mic keeps it listening, across requests, tasks, questions and silences, until it is tapped again. */
+    val handsFree: Boolean = true,
     /** Milliseconds the heard words must stay unchanged before JetStream acts on them; 0 waits for the recognizer. */
     val speechSettleMs: Int = 700,
     val keepListening: Boolean = true,
-    val speakReplies: Boolean = true,
+    /** Off by default: speech keeps the microphone shut while it plays and tells the user nothing the pill does not. */
+    val speakReplies: Boolean = false,
     /** Off by default: the pill and the app show what JetStream is doing, not what was said or answered. */
     val showText: Boolean = false,
     val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
@@ -119,6 +121,7 @@ data class AppSettings(
         screenshotLongEdge = screenshotLongEdge,
         stepCap = stepCap,
         strictApprovals = strictApprovals,
+        spokenReplies = speakReplies,
         quickThinking = !thinking,
         // With speech sorted, a real correction interrupts by itself, so nothing is held back while someone talks.
         speechHoldMs = if (speechSorting == SpeechSorting.OFF) 4000 else 0,
@@ -166,10 +169,10 @@ class SettingsStore(context: Context) {
             .putBoolean("learnedShortcuts", s.learnedShortcuts)
             .putBoolean("strictApprovals", s.strictApprovals)
             .putString("riskyTerms", s.riskyTerms)
-            .putBoolean("handsFree", s.handsFree)
+            .putBoolean(HANDS_FREE, s.handsFree)
             .putInt("speechSettleMs", s.speechSettleMs)
             .putBoolean("keepListening", s.keepListening)
-            .putBoolean("speakReplies", s.speakReplies)
+            .putBoolean(SPEAK_REPLIES, s.speakReplies)
             .putBoolean("showText", s.showText)
             .putString("speechSorting", s.speechSorting.name)
             .putBoolean("acknowledge", s.acknowledge)
@@ -196,10 +199,10 @@ class SettingsStore(context: Context) {
             confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
             strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),
-            handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            handsFree = prefs.getBoolean(HANDS_FREE, d.handsFree),
             speechSettleMs = prefs.getInt("speechSettleMs", d.speechSettleMs).coerceIn(0, 2000),
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
-            speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
+            speakReplies = prefs.getBoolean(SPEAK_REPLIES, d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
             speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),
             acknowledge = prefs.getBoolean("acknowledge", d.acknowledge),
@@ -250,6 +253,10 @@ class SettingsStore(context: Context) {
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private companion object {
+        // Renamed when their defaults flipped, so that installs holding the old defaults pick up the new ones.
+        const val SPEAK_REPLIES = "speakAloud"
+        const val HANDS_FREE = "listenUntilPaused"
+
         /** The word list earlier versions saved as their default, which stopped before every send. */
         private val LEGACY_RISKY_TERMS = (
             listOf("send", "post", "publish", "reply all", "share", "pay", "buy", "order", "purchase", "checkout", "check out",

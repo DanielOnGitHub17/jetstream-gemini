@@ -2,7 +2,12 @@ package dev.jetstream.core.agent
 
 object SystemPrompt {
     /** Nothing in it varies between requests of one task, so the prompt cache stays warm. */
-    fun text(strictApprovals: Boolean = false): String = if (strictApprovals) STRICT else DEFAULT
+    /** [spoken] is false when replies are only shown, so the model is not asked to write for a voice. */
+    fun text(strictApprovals: Boolean = false, spoken: Boolean = true): String =
+        (if (strictApprovals) STRICT else DEFAULT).let { if (spoken) it else it.replace(SPOKEN, SHOWN) }
+
+    private const val SPOKEN = "Your replies are read aloud, so keep them to one or two short spoken sentences with no markdown, lists or emoji."
+    private const val SHOWN = "Your replies are shown as one line of text and are not read aloud, so keep them to a few words with no markdown, lists or emoji."
 
     private val HEAD = """
         You are JetStream, a voice assistant that operates the user's Android phone or tablet for them. The user speaks or types a request; you carry it out by touching the screen through your tools while they watch. Your replies are read aloud, so keep them to one or two short spoken sentences with no markdown, lists or emoji.

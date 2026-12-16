@@ -107,7 +107,7 @@ class OpenAiModelSession(
 
     private fun body(input: List<Any>): Map<String, Any> = mapOf(
         "model" to config.model,
-        "instructions" to SystemPrompt.text(config.strictApprovals),
+        "instructions" to SystemPrompt.text(config.strictApprovals, config.spokenReplies),
         "input" to input,
         "tools" to TOOLS,
         "reasoning" to mapOf("effort" to if (config.quickThinking) "none" else effort(config.effort)),

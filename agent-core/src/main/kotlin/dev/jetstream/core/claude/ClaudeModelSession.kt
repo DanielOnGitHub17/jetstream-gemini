@@ -141,7 +141,7 @@ class ClaudeModelSession(
             .systemOfBetaTextBlockParams(
                 listOf(
                     BetaTextBlockParam.builder()
-                        .text(SystemPrompt.text(config.strictApprovals))
+                        .text(SystemPrompt.text(config.strictApprovals, config.spokenReplies))
                         .cacheControl(BetaCacheControlEphemeral.builder().build())
                         .build()
                 )

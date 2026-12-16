@@ -41,6 +41,7 @@ import java.io.IOException
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
  * With `--es live_wav request.wav` it opens a GPT-Live session and plays that file (24 kHz, 16-bit, mono, in
  * the app's external files directory) into it in place of the microphone; `--ez live_stop true` ends it.
+ * With `--ez mic true` it presses the mic button.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
@@ -82,6 +83,10 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
         if (intent.getBooleanExtra("live_stop", false)) {
             runtime.stop()
+            return
+        }
+        if (intent.getBooleanExtra("mic", false)) {
+            runtime.micPressed()
             return
         }
         intent.getStringExtra("speak")?.let { utterance ->

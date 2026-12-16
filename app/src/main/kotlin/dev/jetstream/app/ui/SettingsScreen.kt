@@ -250,7 +250,7 @@ fun SettingsScreen(
 
                 Card {
                     Title("Voice")
-                    Toggle("Speak replies", "Read answers and questions aloud.", settings.speakReplies) { on ->
+                    Toggle("Speak replies", "Say \"On it\", the closing sentence and questions aloud. Off by default: the pill shows the same, and the microphone has to close while JetStream talks.", settings.speakReplies) { on ->
                         onChange { it.copy(speakReplies = on) }
                     }
                     Toggle(
@@ -307,8 +307,8 @@ fun SettingsScreen(
                         }
                     }
                     Toggle(
-                        "Hands-free",
-                        "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
+                        "Keep listening until I pause",
+                        "Tap the mic once and it listens until you tap it again or press STOP: through requests, tasks, questions and silences. There is no wake word: while it is on, everything the device hears goes through its speech recognizer, and anything judged to be a request is sent to the model provider.",
                         settings.handsFree,
                     ) { on -> onChange { it.copy(handsFree = on) } }
                     Toggle(
