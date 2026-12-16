@@ -25,13 +25,17 @@ import kotlin.coroutines.resume
  * [settleMs] is how long the words on screen must stay unchanged before they are taken as the
  * whole sentence, without waiting for the recognizer to decide the user has stopped. 0 waits for it.
  */
-class VoiceInput(private val context: Context, private val settleMs: () -> Long = { 0 }) {
+class VoiceInput(
+    private val context: Context,
+    private val preferOnDevice: () -> Boolean = { true },
+    private val settleMs: () -> Long = { 0 },
+) {
     private val main = Handler(Looper.getMainLooper())
 
     val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) || onDevice
 
     private val onDevice: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && preferOnDevice() && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
     /** The on-device recognizer exists on many devices without its language model installed. */
     private var onDeviceUnusable = false
@@ -124,7 +128,8 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
                     // Tells a microphone that delivered silence from one nobody spoke into.
                     Log.i(TAG, "voice: session of ${now - started} ms, " + (if (ready == 0L) "never ready" else "ready after ${ready - started} ms") +
                         ", loudest ${if (loudest.isFinite()) "%.1f dB".format(loudest) else "not reported"}, " +
-                        (if (began == 0L) "no speech detected" else "speech detected") + ", ended by $how" + (error?.let { " (error $it)" } ?: ""))
+                        (if (began == 0L) "no speech detected" else "speech detected") + ", ended by $how" + (error?.let { " (error $it)" } ?: "") +
+                        (if (onDevice) ", on-device" else ", default") + " recognizer")
                     if (text != null && began != 0L) {
                         // The wait after the last word is the part of voice latency that settings can change.
                         Log.i(TAG, "voice: speech ${now - began} ms, end-of-speech wait ${now - lastWord} ms, ended by $how, " +

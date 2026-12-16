@@ -259,6 +259,11 @@ fun SettingsScreen(
                             "that it is listening or working, plus questions, confirmations and errors.",
                         settings.showText,
                     ) { on -> onChange { it.copy(showText = on) } }
+                    Toggle(
+                        "On-device speech recognition",
+                        "Turn off if JetStream shows it is listening but never hears you: speech then goes to the device's default recognizer, which may send audio to its maker.",
+                        settings.onDeviceSpeech,
+                    ) { on -> onChange { it.copy(onDeviceSpeech = on) } }
                     Labelled("Act after a pause of", if (settings.speechSettleMs == 0) "the recognizer decides" else "${settings.speechSettleMs} ms")
                     Slider(
                         value = settings.speechSettleMs.toFloat(),

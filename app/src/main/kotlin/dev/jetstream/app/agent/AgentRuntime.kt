@@ -114,7 +114,7 @@ data class RuntimeState(
  */
 class AgentRuntime(private val context: Context, private val settings: SettingsStore, private val shortcuts: Shortcuts) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val voiceIn = VoiceInput(context) { settings.settings.value.speechSettleMs.toLong() }
+    private val voiceIn = VoiceInput(context, { settings.settings.value.onDeviceSpeech }) { settings.settings.value.speechSettleMs.toLong() }
     private val speaker = lazy { VoiceOutput(context) }
     private val voiceOut by speaker
 
