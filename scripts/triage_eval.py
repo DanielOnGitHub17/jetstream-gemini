@@ -12,7 +12,7 @@ the rules that need no model, and with --show prints what a model would be sent.
 
 The prompts and the rules that need no model are read from the app's own Kotlin, so this measures
 the sorting that ships. It does not cover what Attention.kt settles before asking a model while
-idle: JetStream's name, a tap on the microphone and plain commands. Keys come from the environment or the repository's .env file
+idle: "hey JetStream", a tap on the microphone and plain commands. Keys come from the environment or the repository's .env file
 (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_KEY or OPENROUTER_API_KEY) and are never printed.
 """
 import argparse, json, os, re, statistics, sys, time, urllib.error, urllib.request
@@ -61,14 +61,16 @@ def local_rules():
     hums = words(re.search(r"HUMS = setOf\((.*?)\)\n", triage, re.S).group(1))
     murmurs = hums | words(re.search(r"BACKCHANNEL = HUMS \+ setOf\((.*?)\n        \)", triage, re.S).group(1))
     stopping = words(re.search(r"STOPPING = setOf\((.*?)\)\n", kotlin("attention/Attention.kt"), re.S).group(1))
+    never_mind = words(re.search(r"NEVER_MIND = setOf\((.*?)\)\n", kotlin("attention/Attention.kt"), re.S).group(1))
 
     def command(said):
         plain = re.sub(r" +", " ", re.sub(r"[^a-z ]", "", said.lower())).strip()
         plain = plain.removeprefix("okay ").removeprefix("ok ").removesuffix(" please")
         return next((label for label, group in commands.items() if plain in group), None)
 
-    def local(moment, said):
+    def local(task, said):
         """What the app decides without a model, or None."""
+        moment = task.get("moment", "working")
         spaced = re.sub(r" +", " ", re.sub(r"[^a-z']", " ", said.lower())).strip()
         each = spaced.split()
         if command(said) == "STOP" or ("stop" in each and set(each) <= stopping):
@@ -80,7 +82,12 @@ def local_rules():
             return "IGNORE" if hum or command(said) == "PAUSE" else None
         murmur = "IGNORE" if hum or not each or " ".join(each) in murmurs else None
         if moment == "idle":
-            return "IGNORE" if command(said) else murmur
+            if hum or command(said) == "PAUSE" or spaced in never_mind:
+                return "IGNORE"
+            # "Yes" means something only when the last reply ended in a question.
+            last = task.get("recent", [])[-1:]
+            asked = last and last[0]["reply"].endswith("?") and last[0]["seconds_ago"] < 30
+            return None if asked else "IGNORE" if command(said) else murmur
         return command(said) or murmur
     return local
 
@@ -157,7 +164,7 @@ def score(moment, rows, tasks, model, call, show):
     right = lost = wrongly = locally = tokens_in = tokens_out = 0
     times, misses = [], []
     for row in rows:
-        got = local(moment, row["said"])
+        got = local(tasks[row["task"]], row["said"])
         if got:
             locally += 1
         elif call is None:

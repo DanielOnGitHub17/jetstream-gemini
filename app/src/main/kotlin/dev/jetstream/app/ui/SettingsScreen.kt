@@ -315,7 +315,7 @@ fun SettingsScreen(
                     }
                     Toggle(
                         "Keep listening until I pause",
-                        "Tap the mic once and it listens until you tap it again or press STOP: through requests, tasks, questions and silences. You need not say its name, though \"JetStream\" first makes a request certain. While this is on, everything the device hears goes through its speech recognizer, and most of it to the model that tells side talk from instructions.",
+                        "Tap the mic once and it listens until you tap it again or press STOP: through requests, tasks, questions and silences. You need not say its name, though \"Hey JetStream\" first makes a request certain. While this is on, everything the device hears goes through its speech recognizer, and most of it to the model that tells side talk from instructions.",
                         settings.handsFree,
                     ) { on -> onChange { it.copy(handsFree = on) } }
                     Toggle(
@@ -348,7 +348,7 @@ fun SettingsScreen(
                     Hint("By default JetStream just does what you ask, including sending messages, and stops for a yes only before deleting something.")
                     Toggle(
                         "Confirm before deleting",
-                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill. Anyone can refuse by voice. Allowing takes a tap, unless the voice saying \"allow it\" is known to be yours.",
+                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
                         settings.confirmRisky,
                     ) { on -> onChange { it.copy(confirmRisky = on) } }
                     Toggle(

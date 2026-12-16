@@ -7,17 +7,22 @@ import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.agent.Verdict
 import dev.jetstream.core.device.AppMatcher
 import dev.jetstream.core.voice.VoiceMatch
+import dev.jetstream.core.within
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One finished sentence. [vouched] means that something else has already judged it to be for JetStream, as the GPT-Live
- * engine does. [voice] compares it with the enrolled voice. It must return at once when cancelled, because the decision
- * does not wait for a slow one.
+ * engine does. [voice] compares it with the enrolled voice, and is asked only when the answer could matter.
  */
-class Utterance(val text: String, val vouched: Boolean = false, val voice: suspend () -> VoiceMatch = { VoiceMatch.UNKNOWN })
+class Utterance(val text: String, val vouched: Boolean = false, val voice: suspend () -> VoiceMatch = { VoiceMatch.UNKNOWN }) {
+    /** How it was settled, for the log: what the sorter said and how long it took, and what the voice was found to be. */
+    var verdict: Verdict? = null
+        internal set
+    var match: VoiceMatch? = null
+        internal set
+}
 
 /** What to do about something that was heard. [label] is for the log, where class names do not survive minification. */
 sealed class Hearing(val label: String) {
@@ -58,7 +63,8 @@ sealed class Hearing(val label: String) {
  * - A risky press: only plain words in the enrolled voice, or a tap, approve it. No model is asked.
  *
  * A voice that does not match can only hold something back, and a voice that does match lets nothing through by itself:
- * the user talks to other people in the same voice. "Stop" waits for neither the voice nor a model.
+ * the user talks to other people in the same voice. "Stop" waits for neither the voice nor a model, and it also ends
+ * whatever is still being decided.
  */
 class Attention(
     /** The sorter for speech; null when the user has turned sorting off or there is no model to ask. */
@@ -71,12 +77,7 @@ class Attention(
     private val past = ArrayDeque<Past>()
     private var activeAt: Long? = null
     private var attendUntil = Long.MIN_VALUE
-
-    /** How the last sentence was settled, for the log: what decided, and how long the model took. */
-    var lastVerdict: Verdict? = null
-        private set
-    var lastVoice: VoiceMatch? = null
-        private set
+    private var stops = 0
 
     /** The user tapped the microphone, so what is said next is for JetStream. */
     fun tapped() {
@@ -94,30 +95,41 @@ class Attention(
         spoke()
     }
 
+    /** The user stopped everything. What was said before that, and is still being decided, comes to nothing. */
+    fun stopped() {
+        stops++
+        attendUntil = Long.MIN_VALUE
+    }
+
     fun forget() {
+        stopped()
         past.clear()
         activeAt = null
-        attendUntil = Long.MIN_VALUE
     }
 
     /** [moment] is read again after anything that takes time, so that a late answer is never given to the wrong question. */
     suspend fun hear(utterance: Utterance, moment: () -> Moment): Hearing {
-        lastVerdict = null
-        lastVoice = null
-        val rest = CalledByName.restOf(utterance.text)
-        val said = rest ?: utterance.text.trim()
-        if (isStop(said)) return Hearing.Stop
+        val call = CalledByName.find(utterance.text)
+        val said = call?.rest ?: utterance.text.trim()
+        if (isStop(said)) {
+            stopped()
+            return Hearing.Stop
+        }
         val before = moment()
-        val hearing = if (rest != null && rest.isEmpty()) called(utterance, before) else coroutineScope {
-            val addressed = rest != null || utterance.vouched || clock() < attendUntil
+        val stopsBefore = stops
+        val hearing = if (call != null && said.isEmpty()) called(utterance, before) else coroutineScope {
+            val addressed = call?.sure == true || utterance.vouched || clock() < attendUntil
             val voice = async { voiceOf(utterance) }
+            // The sorter is given the name too, to tell whether JetStream was spoken to or about.
+            val sort: suspend () -> SpeechKind = { sort(utterance, before).kind }
             when (before) {
-                Moment.Idle -> idle(said, addressed, voice::await)
-                is Moment.Working -> working(said, addressed, before, voice::await)
-                is Moment.Asking -> asking(said, addressed, before, voice::await)
+                Moment.Idle -> idle(said, addressed, sort, voice::await)
+                is Moment.Working -> working(said, addressed, { sort(utterance, before) }, voice::await)
+                is Moment.Asking -> asking(said, addressed, sort, voice::await)
                 is Moment.Confirming -> confirming(said, voice::await)
             }.also { voice.cancel() }
         }
+        if (stops != stopsBefore) return Hearing.Ignore
         val now = moment()
         return (if (continues(before, now)) hearing else late(hearing, now)).also { if (it.accepted()) attendUntil = Long.MIN_VALUE }
     }
@@ -128,12 +140,17 @@ class Attention(
         return Hearing.Attend
     }
 
-    private suspend fun idle(said: String, addressed: Boolean, voice: suspend () -> VoiceMatch): Hearing {
-        // Murmurs, and "wait" or "go on" with nothing to pause.
-        if (Triage.local(said) != null) return Hearing.Ignore
+    private suspend fun idle(said: String, addressed: Boolean, sort: suspend () -> SpeechKind, voice: suspend () -> VoiceMatch): Hearing {
+        if (Triage.isHum(said) || SpokenCommand.of(said) == SpokenCommand.PAUSE) return Hearing.Ignore
+        if (Triage.words(said) in NEVER_MIND) {
+            attendUntil = Long.MIN_VALUE
+            return Hearing.Ignore
+        }
+        // "Yes" and "go on" mean something only when JetStream has just asked.
+        if (Triage.local(said) != null && !justAsked()) return Hearing.Ignore
         val clear = addressed || isPlainCommand(said)
         if (clear) return if (voice() == VoiceMatch.DIFFERENT) Hearing.Offer(said) else Hearing.Start(said)
-        val kind = sort(said, Moment.Idle).kind
+        val kind = sort()
         return when {
             kind == SpeechKind.REQUEST -> if (voice() == VoiceMatch.DIFFERENT) Hearing.Offer(said) else Hearing.Start(said)
             kind == SpeechKind.IGNORE || voice() == VoiceMatch.DIFFERENT -> Hearing.Ignore
@@ -141,14 +158,14 @@ class Attention(
         }
     }
 
-    private suspend fun working(said: String, addressed: Boolean, moment: Moment, voice: suspend () -> VoiceMatch): Hearing {
+    private suspend fun working(said: String, addressed: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
         when (Triage.local(said)) {
             SpeechKind.PAUSE -> return Hearing.Pause
             SpeechKind.RESUME -> return if (voice() == VoiceMatch.DIFFERENT) Hearing.Ignore else Hearing.Resume
             null -> Unit
             else -> return Hearing.Ignore
         }
-        val verdict = sort(said, moment)
+        val verdict = sort()
         val stranger = voice() == VoiceMatch.DIFFERENT
         return when (verdict.kind) {
             SpeechKind.STOP -> Hearing.Stop
@@ -164,10 +181,10 @@ class Attention(
         }
     }
 
-    private suspend fun asking(said: String, addressed: Boolean, moment: Moment, voice: suspend () -> VoiceMatch): Hearing {
+    private suspend fun asking(said: String, addressed: Boolean, sort: suspend () -> SpeechKind, voice: suspend () -> VoiceMatch): Hearing {
         if (Triage.isHum(said) || SpokenCommand.of(said) == SpokenCommand.PAUSE) return Hearing.Ignore
         if (addressed && voice() != VoiceMatch.DIFFERENT) return Hearing.Answer(said)
-        val kind = sort(said, moment).kind
+        val kind = sort()
         val stranger = voice() == VoiceMatch.DIFFERENT
         return when (kind) {
             SpeechKind.STOP -> Hearing.Stop
@@ -177,23 +194,29 @@ class Attention(
         }
     }
 
-    private suspend fun confirming(said: String, voice: suspend () -> VoiceMatch): Hearing = when (Triage.words(said)) {
-        in NO -> Hearing.Deny
-        in ALLOW -> if (voice() == VoiceMatch.SAME) Hearing.Allow else Hearing.TapNeeded
-        // Said all the time to other people, so it approves nothing.
-        in YES -> Hearing.TapNeeded
-        else -> Hearing.Ignore
+    private suspend fun confirming(said: String, voice: suspend () -> VoiceMatch): Hearing {
+        val words = Triage.words(said)
+        return when {
+            // A refusal costs nothing but asking again, so anything that begins or ends like one will do.
+            words.substringBefore(' ') in REFUSING || words.substringAfterLast(' ') in REFUSING_LAST || words in NEVER_MIND -> Hearing.Deny
+            ALLOW.matches(words) -> if (voice() == VoiceMatch.SAME) Hearing.Allow else Hearing.TapNeeded
+            // Said all the time to other people, so it approves nothing.
+            words in YES -> Hearing.TapNeeded
+            else -> Hearing.Ignore
+        }
     }
 
+    private fun justAsked(): Boolean = past.lastOrNull()?.let { it.reply.trimEnd().endsWith('?') && clock() - it.at < REPLY_WITHIN_MS } == true
+
     /** With sorting off, every sentence during a task is taken for a correction, and nothing heard while idle or asked is taken for certain. */
-    private suspend fun sort(said: String, moment: Moment): Verdict {
+    private suspend fun sort(utterance: Utterance, moment: Moment): Verdict {
         val sorter = sorter()
         val verdict = when {
-            sorter != null -> sorter.classify(said, scene(moment))
+            sorter != null -> sorter.classify(utterance.text.trim(), scene(moment))
             moment is Moment.Working -> Verdict(SpeechKind.CORRECTION, source = "sorting is off")
             else -> Verdict(SpeechKind.UNSURE, source = "sorting is off")
         }
-        return verdict.also { lastVerdict = it }
+        return verdict.also { utterance.verdict = it }
     }
 
     private fun scene(moment: Moment): Scene {
@@ -213,12 +236,12 @@ class Attention(
     }
 
     private suspend fun voiceOf(utterance: Utterance): VoiceMatch = try {
-        withTimeoutOrNull(VOICE_WITHIN_MS) { utterance.voice() } ?: VoiceMatch.UNKNOWN
+        within(VOICE_WITHIN_MS, utterance.voice) ?: VoiceMatch.UNKNOWN
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         VoiceMatch.UNKNOWN
-    }.also { lastVoice = it }
+    }.also { utterance.match = it }
 
     private fun continues(before: Moment, now: Moment): Boolean = when (before) {
         Moment.Idle -> now == Moment.Idle
@@ -229,19 +252,19 @@ class Attention(
 
     /** What [hearing] comes to when JetStream has moved on to [now] while it was being worked out. */
     private fun late(hearing: Hearing, now: Moment): Hearing = when (hearing) {
+        // Words said before a question must not become its answer, and offered they would be one tap away from it.
+        is Hearing.Start, is Hearing.Answer, is Hearing.Offer -> when {
+            now is Moment.Asking || now is Moment.Confirming -> Hearing.Ignore
+            hearing is Hearing.Start -> Hearing.Add(hearing.request, sure = true)
+            hearing is Hearing.Answer -> Hearing.Offer(hearing.text)
+            else -> hearing
+        }
         is Hearing.Correct -> if (now == Moment.Idle) Hearing.Start(hearing.text) else hearing
         is Hearing.Add -> when {
             now != Moment.Idle -> hearing
             hearing.sure -> Hearing.Start(hearing.text)
             else -> Hearing.Offer(hearing.text)
         }
-        is Hearing.Start -> when (now) {
-            is Moment.Working -> Hearing.Add(hearing.request, sure = true)
-            is Moment.Confirming -> Hearing.Ignore
-            else -> Hearing.Offer(hearing.request)
-        }
-        is Hearing.Answer -> if (now is Moment.Confirming) Hearing.Ignore else Hearing.Offer(hearing.text)
-        is Hearing.Offer -> if (now is Moment.Confirming) Hearing.Ignore else hearing
         Hearing.Stop, Hearing.Pause, Hearing.Resume -> if (now == Moment.Idle) Hearing.Ignore else hearing
         Hearing.Allow, Hearing.Deny, Hearing.TapNeeded -> Hearing.Ignore
         is Hearing.Reply, Hearing.Ignore, Hearing.Attend -> hearing
@@ -256,16 +279,18 @@ class Attention(
 
         /** The voice comparison runs beside everything else and is never waited for longer than this. */
         const val VOICE_WITHIN_MS = 400L
+
+        /** How long after a reply that ended in a question "yes" is still taken for the answer to it. */
+        const val REPLY_WITHIN_MS = 30_000L
         private const val REMEMBERED = 3
         private const val STALE_MS = 5 * 60_000L
 
         private val STOPPING = setOf("stop", "no", "please", "now", "wait", "just", "it", "that", "ok", "okay", "everything")
         private val YES = setOf("yes", "yeah", "yep", "ok", "okay", "sure", "go ahead", "do it", "yes do it", "confirm", "yes please")
-        private val ALLOW = setOf("allow", "allow it", "allow that", "yes allow", "yes allow it", "yes allow that", "okay allow it")
-        private val NO = setOf(
-            "no", "nope", "no no", "no no no", "no thanks", "deny", "deny it", "don't", "no don't", "don't do it", "no don't do it",
-            "don't allow", "don't allow it", "do not", "do not allow it", "don't delete it", "don't delete that", "never mind",
-        )
+        private val ALLOW = Regex("(?:yes |okay |ok )?allow(?: it| that| (?:jet ?streams?|it) to (?:do|press|delete|remove) (?:it|that))?")
+        private val REFUSING = setOf("no", "nope", "don't", "deny", "never", "not")
+        private val REFUSING_LAST = setOf("don't", "not")
+        private val NEVER_MIND = setOf("never mind", "nevermind", "no never mind", "oh never mind", "forget it")
 
         /** "No, stop, stop everything" as well as the commands in [SpokenCommand]. Stopping for nothing costs little, so this is generous. */
         fun isStop(said: String): Boolean {

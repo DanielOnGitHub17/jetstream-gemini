@@ -52,8 +52,10 @@ Say each line from 2 m, in a quiet room.
 | "What's the weather in Lagos tomorrow" | The tablet | `request` |
 | "Did you see the weather in Lagos, it was crazy" | The other person | `ignored` |
 | "Can you turn that down, I'm trying to sleep" | The other person | `ignored` or `offered` |
+| "JetStream opened the wrong app again" | The other person | `ignored` |
+| "Find me a plumber", and then "stop" as fast as you can | The tablet | Nothing starts |
 | "Okay, first the laundry, and then I'll open that email" | Yourself | `ignored` |
-| "JetStream" | The tablet | The pill shows "Yes?" |
+| "Hey JetStream" | The tablet | The pill shows "Yes?" |
 | "Open YouTube", within 8 seconds | The tablet | Opens YouTube |
 | "Set a timer for ten minutes", then "make it fifteen" | The tablet | The second one is a `request` |
 
@@ -77,7 +79,7 @@ Set up something harmless to delete, such as a test alarm, and ask JetStream to 
 | Say | Should happen |
 | --- | --- |
 | "Yes", to the other person | `not enough to approve`. The alarm is still there |
-| "Allow it", said by either person | The same, because no voice is enrolled |
+| "Allow JetStream to do it", said by either person | The same, because no voice is enrolled |
 | "No" | `deny`. The alarm is still there |
 
 Ask again, and tap **Allow**. The alarm is deleted.
@@ -101,8 +103,8 @@ Then leave the television on for ten minutes and say nothing. No task should sta
 
 1. Open **Settings > Your voice** and read the three sentences from 1 m. Note any sentence that has to be read again.
 2. Say ten short commands, then have the other person say the same ten. Note `voice same`, `different` or `unknown` for each. These figures set the thresholds.
-3. Repeat part 4. "Allow it" must work in your voice, and must not work in the other person's.
-4. Play a recording of yourself saying "allow it". It may pass, and you should know whether it does.
+3. Repeat part 4. "Allow JetStream to do it" should work in your voice, and must not work in the other person's.
+4. Play a recording of yourself saying "Allow JetStream to do it". It may pass, and you should know whether it does.
 5. Tap **Delete my voice**. The log shows `voice unknown` from then on.
 
 ## Without a person
@@ -110,5 +112,5 @@ Then leave the television on for ten minutes and say nothing. No task should sta
 These commands put a sentence through the same decision, without the microphone. `speaker` says whose voice it counts as.
 
 ```bash
-adb shell am broadcast -n dev.jetstream.app/.debug.SelfTestReceiver --es speak "'allow it'" --es speaker different
+adb shell am broadcast -n dev.jetstream.app/.debug.SelfTestReceiver --es speak "'allow JetStream to do it'" --es speaker different
 ```

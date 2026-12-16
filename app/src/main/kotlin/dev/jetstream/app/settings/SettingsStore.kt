@@ -52,7 +52,7 @@ enum class SpeechSorting(val label: String, val hint: String) {
         "Jev, through OpenRouter",
         "A decision model that answers in about 0.2 seconds. Needs an OpenRouter key saved; without one the small model is used.",
     ),
-    OFF("Off", "Nothing is sent to be sorted. During a task every sentence goes to it and interrupts the reply it is waiting for. Otherwise JetStream acts on its name and plain commands, and asks you about the rest."),
+    OFF("Off", "Nothing is sent to be sorted. During a task every sentence goes to it and interrupts the reply it is waiting for. Otherwise JetStream acts on \"Hey JetStream\" and plain commands, and asks you about the rest."),
 }
 
 data class AppSettings(

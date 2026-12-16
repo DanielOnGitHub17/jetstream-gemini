@@ -13,10 +13,7 @@ import dev.jetstream.core.voice.Take
 import dev.jetstream.core.voice.VoiceCheck
 import dev.jetstream.core.voice.VoiceMatch
 import dev.jetstream.core.voice.VoiceProfile
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,40 +46,42 @@ class VoiceIdentity(private val context: Context, private val encoder: SpeakerEn
     private val saved = context.getSharedPreferences("jetstream_voice", Context.MODE_PRIVATE)
     private val box = KeystoreBox("jetstream_voice_profile")
     private val ear = Ear()
-    private val comparing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var check: VoiceCheck? = encoder?.let { e -> VoiceProfile.parse(saved.getString(PROFILE, null)?.let(box::open))?.let { VoiceCheck(e, it) } }
     private var enrolment: Enrolment? = null
     private var readingEndedAt = 0L
+    private var listening = false
 
     private val state = MutableStateFlow(VoiceSetup(supported = encoder != null, enrolled = check != null))
     val setup: StateFlow<VoiceSetup> get() = state
 
     /** Records beside the recognizer, if there is a profile to compare with. */
     fun open() {
+        listening = true
         if (check != null) ear.open()
     }
 
     fun close() {
+        listening = false
         if (!state.value.recording) ear.close()
     }
 
     /** True when the user was reading a setup sentence aloud at any time after [fromMs]: words that ask for nothing. */
     fun readAloudSince(fromMs: Long): Boolean = state.value.recording || fromMs < readingEndedAt
 
-    /** Compares what was heard from [fromMs] until now with the enrolled voice. The sound is taken at once, the comparison made when asked for. */
+    /** Compares what was heard from [fromMs] until now with the enrolled voice. The sound is taken only once the comparison is asked for. */
     fun since(fromMs: Long): suspend () -> VoiceMatch {
         val check = check?.takeIf { ear.isOpen } ?: return { VoiceMatch.UNKNOWN }
-        val heard = ear.between(fromMs - MARGIN_MS, SystemClock.elapsedRealtime())
+        val toMs = SystemClock.elapsedRealtime()
         return {
-            // Outside the caller's own job, because a comparison that is under way cannot be interrupted and the caller must not wait for it.
-            comparing.async {
+            withContext(Dispatchers.Default) {
+                val heard = ear.between(fromMs - MARGIN_MS, toMs)
                 val started = SystemClock.elapsedRealtime()
                 val match = check.check(heard)
                 val loudness = Loudness.of(heard)
                 heard.fill(0)
                 Log.i(TAG, "ear: ${describe(loudness)}, voice ${match.name.lowercase()} in ${SystemClock.elapsedRealtime() - started} ms")
                 match
-            }.await()
+            }
         }
     }
 
@@ -114,6 +113,7 @@ class VoiceIdentity(private val context: Context, private val encoder: SpeakerEn
         // The setup was cancelled or begun again meanwhile.
         if (this.enrolment !== enrolment) return
         enrolment.profile()?.let { save(it) }
+        if (listening) open()
         show(take)
     }
 

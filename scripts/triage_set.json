@@ -102,6 +102,17 @@
   "ask_send": {
    "moment": "asking",
    "question": "Should I send \"Running ten minutes late\" to Ada?"
+  },
+  "idle_asked": {
+   "moment": "idle",
+   "recent": [
+    {
+     "request": "find me a plumber",
+     "reply": "Here are three near you. Do you want me to call the first one?",
+     "seconds_ago": 4
+    }
+   ],
+   "active_seconds_ago": 4
   }
  },
  "utterances": [
@@ -1077,6 +1088,83 @@
    "expect": [
     "IGNORE",
     "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "jet stream what's the weather tomorrow",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "JetStream find me a plumber",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "JetStream opened the wrong app again",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "jet streams move storms across the Atlantic",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "okay that dream was so weird",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "okay just stream it on the television",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "hey that screen is cracked",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "ok set screen brightness to fifty percent",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "yes",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "no, the second one",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "yes, coming, put the kettle on",
+   "expect": [
+    "IGNORE"
    ]
   }
  ]

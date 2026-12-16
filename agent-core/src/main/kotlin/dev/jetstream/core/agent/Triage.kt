@@ -2,8 +2,8 @@ package dev.jetstream.core.agent
 
 import dev.jetstream.core.attention.Moment
 import dev.jetstream.core.attention.Scene
+import dev.jetstream.core.within
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** What something heard turned out to be. Which of these are possible depends on the [Moment]; see [Triage.kinds]. */
 enum class SpeechKind {
@@ -45,16 +45,17 @@ fun interface UtteranceJudge {
 class Triage(private val judge: UtteranceJudge?, private val timeoutMs: Long = 1500) {
 
     suspend fun classify(utterance: String, scene: Scene): Verdict {
-        // "Yes" is a murmur during a task and an answer when something was asked.
-        if (scene.moment !is Moment.Asking) local(utterance)?.let { return Verdict(it) }
+        // "Yes" is a murmur only during a task: at any other time it may answer something.
+        if (scene.moment is Moment.Working) local(utterance)?.let { return Verdict(it) }
         judge ?: return Verdict(SpeechKind.UNSURE, source = "no judge")
         val started = System.nanoTime()
         fun ms() = (System.nanoTime() - started) / 1_000_000
         val verdict = try {
-            withTimeoutOrNull(timeoutMs) { judge.judge(utterance, scene) }
+            within(timeoutMs) { judge.judge(utterance, scene) }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: ModelException) {
+        } catch (e: Exception) {
+            // Not only ModelException: a key with a stray character in it makes the HTTP client throw something else.
             return Verdict(SpeechKind.UNSURE, source = "judge failed", ms = ms())
         }
         return verdict?.copy(ms = ms()) ?: Verdict(SpeechKind.UNSURE, source = "judge timed out", ms = ms())
@@ -152,11 +153,11 @@ Speech aimed at the assistant usually names something the assistant can do on th
 
         const val IDLE_PROMPT = """You sort speech picked up by a microphone that is left open all day for JetStream, an assistant that operates this phone or tablet: it opens apps, changes settings, sends messages, sets alarms and timers, plays media, searches and reads the screen. JetStream is not doing anything at the moment. Most of what it hears is not for it: its user talks to other people, on calls and to themself, and other people, a television, a video or a radio may be audible. You are told what JetStream did recently and one transcribed utterance. Reply with exactly one label on the first line and nothing else.
 
-REQUEST: the user is telling or asking JetStream to do or find out something now. It is phrased as an order or a question to an assistant and is something a phone can do, or it is a short follow-up that only makes sense as a continuation of what JetStream has just done.
+REQUEST: the user is telling or asking JetStream to do or find out something now. It is phrased as an order or a question to an assistant and is something a phone can do, or it is a short follow-up that only makes sense as a continuation of what JetStream has just done, or it answers a question at the end of JetStream's last reply.
 IGNORE: anything else. Talk with another person, even about phones, apps, settings or JetStream itself. Thinking aloud, a wish, a plan or a habit that orders nothing now. Telling what someone said. An order to a person, a child or a pet. Narration, dialogue, advertising or instructions from a television, a video or a call. A fragment with no clear instruction.
 UNSURE: it could well be a request to JetStream and could as well be meant for someone else.
 
-Naming something a phone can do is not enough: "I should really turn on dark mode at some point" is IGNORE, "turn on dark mode" is REQUEST. The longer ago JetStream was last used, the less likely a follow-up is. A wrong REQUEST makes the phone act on a private conversation, and UNSURE only shows a button, so between those two answer UNSURE."""
+Naming something a phone can do is not enough: "I should really turn on dark mode at some point" is IGNORE, "turn on dark mode" is REQUEST. A sentence that calls JetStream by name and then tells or asks it something is REQUEST, and one that tells someone about JetStream is IGNORE. The name may be misspelt, as in "jet stream". The longer ago JetStream was last used, the less likely a follow-up is. A wrong REQUEST makes the phone act on a private conversation, and UNSURE only shows a button, so between those two answer UNSURE."""
 
         const val ASKING_PROMPT = """You sort speech picked up by an open microphone while JetStream, an assistant that operates this phone, waits for its user to answer a question. The user may be talking to someone else meanwhile, and other people or a television may be audible. You are told the question and one transcribed utterance. Reply with exactly one label on the first line and nothing else.
 

@@ -12,11 +12,16 @@ import dev.jetstream.core.attention.Moment
 import dev.jetstream.core.attention.Scene
 import dev.jetstream.core.attention.Utterance
 import dev.jetstream.core.voice.VoiceMatch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlin.system.measureTimeMillis
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -57,8 +62,8 @@ class AttentionTest {
     @Test
     fun `a clear request while idle starts at once, without asking a model`() = runTest {
         val attention = attention(apps = listOf("Clock"))
-        listOf("turn on dark mode", "Open Clock.", "Hey JetStream, what's the weather", "jet stream text Tunde good night").zip(
-            listOf("turn on dark mode", "Open Clock.", "what's the weather", "text Tunde good night"),
+        listOf("turn on dark mode", "Open Clock.", "Hey JetStream, what's the weather", "jet stream turn on wifi").zip(
+            listOf("turn on dark mode", "Open Clock.", "what's the weather", "turn on wifi"),
         ).forEach { (said, request) -> assertEquals(Hearing.Start(request), attention.hear(said, Moment.Idle)) }
         assertEquals(0, currentTime)
     }
@@ -131,9 +136,75 @@ class AttentionTest {
     }
 
     @Test
+    fun `nothing that was still being decided happens after a stop`() = runTest {
+        for ((moment, label) in listOf(Moment.Idle to SpeechKind.REQUEST, working to SpeechKind.CORRECTION, working to SpeechKind.NEW_GOAL, asking to SpeechKind.ANSWER)) {
+            for (byVoice in listOf(true, false)) {
+                var now: Moment = moment
+                val attention = attention(Judge("the cheaper one" to label, takesMs = 800))
+                val decided = async { attention.hear(Utterance("the cheaper one")) { now } }
+                delay(300)
+                if (byVoice) assertEquals(Hearing.Stop, attention.hear(Utterance("stop")) { now }) else attention.stopped()
+                now = Moment.Idle
+                assertEquals(Hearing.Ignore, decided.await(), "$label while $moment, stopped by ${if (byVoice) "voice" else "a tap"}")
+            }
+        }
+    }
+
+    @Test
+    fun `stop, and never mind, also end the wait for what follows the name or a tap`() = runTest {
+        for (end in listOf("stop", "never mind")) {
+            val attention = attention(Judge("did you feed the dog" to SpeechKind.IGNORE))
+            attention.tapped()
+            attention.hear(end, Moment.Idle)
+            assertEquals(Hearing.Ignore, attention.hear("did you feed the dog", Moment.Idle), end)
+        }
+    }
+
+    @Test
+    fun `whether it was spoken to by name or about is left to the judge, who hears the name`() = runTest {
+        val attention = attention(
+            Judge(
+                "JetStream find me a plumber" to SpeechKind.REQUEST, "JetStream opened the wrong app again" to SpeechKind.IGNORE,
+                "okay that dream was so weird" to SpeechKind.IGNORE, "ok set screen brightness to fifty percent" to SpeechKind.REQUEST,
+            ),
+        )
+        assertEquals(Hearing.Start("find me a plumber"), attention.hear("JetStream find me a plumber", Moment.Idle))
+        assertEquals(Hearing.Ignore, attention.hear("JetStream opened the wrong app again", Moment.Idle))
+        assertEquals(Hearing.Ignore, attention.hear("okay that dream was so weird", Moment.Idle))
+        assertEquals(Hearing.Start("ok set screen brightness to fifty percent"), attention.hear("ok set screen brightness to fifty percent", Moment.Idle))
+    }
+
+    @Test
+    fun `yes answers the question that a reply ended with, and only for a while`() = runTest {
+        val attention = attention(Judge("yes" to SpeechKind.REQUEST, "go on" to SpeechKind.REQUEST))
+        attention.finished("find a plumber", "Here are three. Do you want me to call the first one?")
+        assertEquals(Hearing.Start("yes"), attention.hear("yes", Moment.Idle))
+        assertEquals(Hearing.Start("go on"), attention.hear("go on", Moment.Idle))
+        assertEquals(Hearing.Ignore, attention.hear("mm-hmm", Moment.Idle))
+        delay(Attention.REPLY_WITHIN_MS)
+        assertEquals(Hearing.Ignore, attention.hear("yes", Moment.Idle))
+        attention.finished("turn on dark mode", "Dark mode is on.")
+        assertEquals(Hearing.Ignore, attention.hear("yes", Moment.Idle))
+    }
+
+    @Test
+    fun `the limits hold when the judge or the voice check cannot be interrupted`() = runBlocking {
+        val stuckJudge = UtteranceJudge { _, _ -> withContext(Dispatchers.IO) { Thread.sleep(3_000) }; Verdict(SpeechKind.REQUEST) }
+        val attention = Attention({ Triage(stuckJudge, timeoutMs = 200) })
+        val stuckVoice: suspend () -> VoiceMatch = { withContext(Dispatchers.Default) { Thread.sleep(3_000) }; VoiceMatch.DIFFERENT }
+        val took = measureTimeMillis {
+            assertEquals(Hearing.Offer("find me a plumber"), attention.hear(Utterance("find me a plumber", voice = stuckVoice)) { Moment.Idle })
+        }
+        assertTrue(took < 2_000, "took $took ms")
+    }
+
+    @Test
     fun `a risky press is allowed only by plain words in the enrolled voice`() = runTest {
         val attention = attention()
-        assertEquals(Hearing.Allow, attention.hear("allow it", confirming, VoiceMatch.SAME))
+        listOf("allow it", "Allow JetStream to do it", "yes, allow jet stream to delete it").forEach {
+            assertEquals(Hearing.Allow, attention.hear(it, confirming, VoiceMatch.SAME), it)
+        }
+        assertEquals(Hearing.Ignore, attention.hear("allow the children to do it", confirming, VoiceMatch.SAME))
         assertEquals(Hearing.TapNeeded, attention.hear("allow it", confirming, VoiceMatch.DIFFERENT))
         assertEquals(Hearing.TapNeeded, attention.hear("allow it", confirming, VoiceMatch.UNKNOWN), "with no voice profile the approval is a tap")
         listOf("yes", "okay", "sure", "go ahead", "do it").forEach {
@@ -148,7 +219,7 @@ class AttentionTest {
         listOf("yes I'll allow it when I get home", "did you allow him to go", "hey jetstream turn on wifi", "hey jetstream").forEach {
             assertEquals(Hearing.Ignore, attention.hear(it, confirming, VoiceMatch.SAME), it)
         }
-        listOf("no", "Don't!", "deny it").forEach { assertEquals(Hearing.Deny, attention.hear(it, confirming, VoiceMatch.DIFFERENT), it) }
+        listOf("no", "Don't!", "deny it", "no wait", "no, leave it", "please don't", "absolutely not", "nope not that one", "never mind").forEach { assertEquals(Hearing.Deny, attention.hear(it, confirming, VoiceMatch.DIFFERENT), it) }
     }
 
     @Test
@@ -168,7 +239,7 @@ class AttentionTest {
         )
         assertEquals(Hearing.Answer("the one from work"), attention.hear("the one from work", asking))
         assertEquals(Hearing.Answer("yes"), attention.hear("yes", asking))
-        assertEquals(Hearing.Answer("the tall one"), attention.hear("JetStream, the tall one", asking))
+        assertEquals(Hearing.Answer("the tall one"), attention.hear("Hey JetStream, the tall one", asking))
         assertEquals(Hearing.Ignore, attention.hear("pass me the salt", asking))
         assertEquals(Hearing.Ignore, attention.hear("hmm", asking))
         assertEquals(Hearing.Offer("maybe later"), attention.hear("maybe later", asking))
@@ -203,8 +274,9 @@ class AttentionTest {
     @Test
     fun `a judge that is missing, slow or broken starts and answers nothing, and loses nothing during a task`() = runTest {
         val broken = UtteranceJudge { _, _ -> throw ModelException(ModelErrorKind.NETWORK, "down") }
+        val unforeseen = UtteranceJudge { _, _ -> throw IllegalArgumentException("a curly quote in the key") }
         val slow = UtteranceJudge { _, _ -> delay(60_000); Verdict(SpeechKind.REQUEST) }
-        for (judge in listOf(null, broken, slow)) {
+        for (judge in listOf(null, broken, unforeseen, slow)) {
             val attention = attention(judge)
             assertEquals(Hearing.Offer("find me a plumber"), attention.hear("find me a plumber", Moment.Idle))
             assertEquals(Hearing.Offer("the second one"), attention.hear("the second one", asking))
@@ -243,7 +315,11 @@ class AttentionTest {
         assertEquals(Hearing.Offer("it's too bright"), heardThen("it's too bright", SpeechKind.UNSURE, working, Moment.Idle))
         assertEquals(Hearing.Add("find a plumber", sure = true), heardThen("find a plumber", SpeechKind.REQUEST, Moment.Idle, working))
         assertEquals(Hearing.Ignore, heardThen("yes", SpeechKind.ANSWER, asking, confirming))
-        assertEquals(Hearing.Offer("yes"), heardThen("yes", SpeechKind.ANSWER, asking, Moment.Asking("And which Tolu?", number = 2)))
+        val next = Moment.Asking("And which Tolu?", number = 2)
+        assertEquals(Hearing.Ignore, heardThen("yes", SpeechKind.ANSWER, asking, next), "offered, it would be one tap from answering the wrong question")
+        assertEquals(Hearing.Ignore, heardThen("maybe", SpeechKind.UNSURE, asking, next))
+        assertEquals(Hearing.Ignore, heardThen("find a plumber", SpeechKind.REQUEST, Moment.Idle, next))
+        assertEquals(Hearing.Offer("the second one"), heardThen("the second one", SpeechKind.ANSWER, asking, working))
         assertEquals(Hearing.Ignore, heardThen("abandon all of it", SpeechKind.STOP, working, Moment.Idle))
     }
 

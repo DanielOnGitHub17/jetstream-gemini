@@ -31,7 +31,7 @@ fun VoiceCard(voice: VoiceIdentity) {
         if (sentence == null) {
             Hint(
                 "Read three sentences aloud so that JetStream can tell your voice from other people's and from the television. " +
-                    "Requests in another voice are then shown to you instead of carried out, and you can allow a risky press by saying \"allow it\". " +
+                    "Requests in another voice are then shown to you instead of carried out, and you can allow a risky press by saying \"Allow JetStream to do it\". " +
                     "This is a hint, not a lock: a recording of you, or someone who sounds like you, may pass.",
             )
             Hint("A numerical summary of your voice is kept on this device, encrypted. The recordings are not kept, and neither is sent anywhere.")

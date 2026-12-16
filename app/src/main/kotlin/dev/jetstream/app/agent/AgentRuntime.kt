@@ -103,7 +103,7 @@ data class RuntimeState(
     /** What the pill says. With text hidden it names the state and nothing that was said. */
     val pillText: String
         get() = when {
-            showText || phase == Phase.ASKING -> status
+            phase == Phase.ASKING || (showText && (busy || answer == null)) -> status
             alert != null -> alert
             paused -> "Paused"
             busy -> "Working"
@@ -170,8 +170,12 @@ class AgentRuntime(
     /** The status that the words being spoken replaced, and what replaced it. */
     private var speechStatus: Pair<String, String>? = null
 
-    /** When the sentence being spoken began, or the last one ended if the recognizer does not say. */
-    private var speakingSince = 0L
+    /** When the sentence being spoken began, as far as the recognizer tells. */
+    private var speakingSince: Long? = null
+    private var offerShown: Job? = null
+
+    /** How many replies are being spoken: one can cut off another, and the microphone must wait for the last. */
+    private var speeches = 0
     private var live: LiveVoice? = null
 
     init {
@@ -184,9 +188,10 @@ class AgentRuntime(
         scope.launch {
             state.map { it.phase == Phase.LISTENING || it.hearing || it.micLive }.distinctUntilChanged().collectLatest { listening ->
                 // Between two sessions the recognizer is shut for a moment; that is not the end of listening.
-                if (!listening) delay(EAR_SHUTS_AFTER_MS)
-                // GPT-Live makes its own recording.
-                if (listening && live == null) voice.open() else voice.close()
+                if (!listening) {
+                    delay(EAR_SHUTS_AFTER_MS)
+                    voice.close()
+                }
             }
         }
         scope.launch { settings.settings.collect { current -> mutableState.update { it.copy(showText = current.showText) } } }
@@ -207,7 +212,11 @@ class AgentRuntime(
             return
         }
         if (task?.isActive == true) {
-            running?.inject(message)
+            running?.let {
+                it.inject(message)
+                // Typed or tapped, it is meant for the task, which cannot act on it while paused.
+                if (it.isPaused) it.resume()
+            }
             setStatus("Got it")
             return
         }
@@ -342,6 +351,8 @@ class AgentRuntime(
     }
 
     fun speechPartial(text: String) {
+        // Not every recognizer reports the start of every sentence.
+        if (speakingSince == null) speakingSince = SystemClock.elapsedRealtime()
         if (task?.isActive == true) running?.userSpeaking(true)
         // Most of what an open microphone hears is nobody's business, so the words are shown only to someone who asked for text.
         if (text.isNotBlank() && settings.settings.value.showText) showSpeech(text)
@@ -359,8 +370,8 @@ class AgentRuntime(
             clearSpeech()
             return
         }
-        val since = speakingSince
-        speakingSince = SystemClock.elapsedRealtime()
+        val since = speakingSince ?: SystemClock.elapsedRealtime()
+        speakingSince = null
         if (agent == null && match == null && voice.readAloudSince(since)) return
         val whose = if (match != null) suspend { match } else voice.since(since)
         scope.launch {
@@ -384,15 +395,18 @@ class AgentRuntime(
     private suspend fun hear(utterance: Utterance) {
         val said = utterance.text
         val hearing = attention.hear(utterance, ::moment)
-        val sorted = attention.lastVerdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source})" }.orEmpty()
+        val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source})" }.orEmpty()
         // What people say near an open microphone does not belong in the log of a build that someone uses.
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
-        Log.i(TAG, "heard: ${hearing.label}$sorted, voice ${attention.lastVoice?.name?.lowercase() ?: "not checked"}: $words")
+        Log.i(TAG, "heard: ${hearing.label}$sorted, voice ${utterance.match?.name?.lowercase() ?: "not checked"}: $words")
         clearSpeech()
         val agent = running
         when (hearing) {
             Hearing.Ignore -> Unit
-            Hearing.Attend -> showAnswer("Yes?", Attention.AFTER_NAME_MS)
+            Hearing.Attend -> {
+                showAnswer("Yes?", Attention.AFTER_NAME_MS)
+                if (voiceArmed && live == null && listening?.isActive != true && duplex?.isActive != true) listen()
+            }
             Hearing.Stop -> {
                 stop(endVoice = false)
                 resumeListening()
@@ -433,10 +447,11 @@ class AgentRuntime(
     }
 
     private fun offer(text: String) {
+        offerShown?.cancel()
         mutableState.update { it.copy(offer = text) }
-        scope.launch {
+        offerShown = scope.launch {
             delay(OFFER_SHOWN_MS)
-            mutableState.update { if (it.offer == text) it.copy(offer = null) else it }
+            dismissOffer()
         }
     }
 
@@ -476,7 +491,11 @@ class AgentRuntime(
     fun stop(endVoice: Boolean = true) {
         if (endVoice) live?.stop()
         // Saying "stop" ends the task, not the listening: only the mic button and STOP do that.
-        if (endVoice) voiceArmed = false
+        if (endVoice) {
+            voiceArmed = false
+            voice.close()
+        }
+        attention.stopped()
         duplex?.cancel()
         listening?.cancel()
         question?.complete(null)
@@ -520,11 +539,13 @@ class AgentRuntime(
         }
         if (duplex?.isActive == true) {
             voiceArmed = false
+            voice.close()
             duplex?.cancel()
             return
         }
         if (listening?.isActive == true) {
             voiceArmed = false
+            voice.close()
             listening?.cancel()
             mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
             return
@@ -559,6 +580,7 @@ class AgentRuntime(
                 delay(ListeningWatch.RELISTEN_MS)
                 while (task?.isActive == true) {
                     speakingAloud.first { !it }
+                    voice.open()
                     coroutineScope {
                         val session = launch { voiceIn.listenContinuously(::speechBegan, ::speechPartial) { speechFinal(it) } }
                         val guard = launch {
@@ -627,11 +649,12 @@ class AgentRuntime(
             return
         }
         if (!settings.settings.value.speakReplies) return
+        speeches++
         speakingAloud.value = true
         try {
             voiceOut.speak(text)
         } finally {
-            speakingAloud.value = false
+            speakingAloud.value = --speeches > 0
         }
     }
 
@@ -707,7 +730,7 @@ class AgentRuntime(
     private fun report(outcome: AgentOutcome): String = when (outcome) {
         is AgentOutcome.Completed -> outcome.text.ifBlank { "Done." }.also { if (outcome.text.isBlank()) append(Speaker.ASSISTANT, it) }
         is AgentOutcome.StepLimit ->
-            "I stopped after ${outcome.steps} steps. Say continue if you want me to keep going.".also { append(Speaker.SYSTEM, it) }
+            "I stopped after ${outcome.steps} steps. Do you want me to continue?".also { append(Speaker.SYSTEM, it) }
         is AgentOutcome.Refused -> outcome.message.also { append(Speaker.SYSTEM, it, essential = true) }
         is AgentOutcome.Failed -> outcome.message.also { append(Speaker.SYSTEM, it, essential = true) }
     }
@@ -886,11 +909,14 @@ class AgentRuntime(
 
     /** The microphone stays open while a question waits, because side talk does not answer it; a task that is not to be listened to closes it again. */
     private fun closeAfterAsking() {
+        // What was offered as an answer is no answer to whatever comes next.
+        dismissOffer()
         if (!settings.settings.value.keepListening) listening?.cancel()
     }
 
     private fun listen() {
         listening?.cancel()
+        voice.open()
         listening = scope.launch {
             mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
             val began = SystemClock.elapsedRealtime()
@@ -910,7 +936,7 @@ class AgentRuntime(
             if (heard != null) {
                 troubles = 0
                 heardAt = SystemClock.elapsedRealtime()
-                mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase) }
+                mutableState.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, status = "") else it }
                 speechFinal(heard)
                 // Whatever it was, go on listening while it is being worked out. A task that it starts takes the microphone over.
                 scope.launch { resumeListening() }

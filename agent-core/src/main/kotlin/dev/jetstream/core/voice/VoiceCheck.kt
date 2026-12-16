@@ -1,6 +1,6 @@
 package dev.jetstream.core.voice
 
-/** What the voice says about who spoke. It is one signal: SAME is never permission for anything, and UNKNOWN means "decide without it". */
+/** What the voice says about who spoke. It is one signal: SAME alone is never permission for anything, and UNKNOWN means "decide without it". */
 enum class VoiceMatch { SAME, DIFFERENT, UNKNOWN }
 
 /** Turns speech (16 kHz mono PCM) into a vector that is close for the same speaker. The real one needs a model file; tests use a fake. */

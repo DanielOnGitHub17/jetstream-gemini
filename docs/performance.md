@@ -320,7 +320,7 @@ as unsure, so nothing is dropped by a timeout.
 from a desktop script that opens a new connection per call, so the app should do a little better.
 
 The figures are for speech during a task, whose prompt and request text have not changed since. Two
-more of the 70 are now settled by local rules. The script also covers 48 sentences heard while idle
+more of the 70 are now settled by local rules. The script also covers 59 sentences heard while idle
 and 16 while a question waits. **No model has been scored on those yet**, because it costs API credit.
 `python scripts/triage_eval.py --check` validates the set without calling a model.
 
@@ -348,7 +348,7 @@ What this adds to a spoken request while idle, from the code and not measured on
 
 | Heard while idle | Added before the task starts |
 | --- | --- |
-| A plain command, the name first, or the first sentence after a tap on the microphone | No model request |
+| A plain command, "Hey JetStream" first, or the first sentence after a tap on the microphone | No model request |
 | Anything else | One request to the judge. About as long as in the table above, since the request is of a similar size. After 1.5 s JetStream gives up and asks "Was that for me?" |
 | With a voice profile | At most 0.4 s of waiting for the comparison, which runs while the judge is asked |
 
