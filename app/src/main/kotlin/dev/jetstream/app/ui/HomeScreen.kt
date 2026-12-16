@@ -32,6 +32,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.agent.PlanStatus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +98,7 @@ fun HomeScreen(
                     item { Suggestions(onSend) }
                 }
                 items(state.transcript) { Bubble(it) }
+                if (state.plan.isNotEmpty()) item { PlanCard(state.plan) }
             }
         }
     }
@@ -192,6 +195,21 @@ private fun Step(done: Boolean, title: String, detail: String, action: String?, 
                     FilledTonalButton(onClick = onAction) { Text(action) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlanCard(plan: List<PlanItem>) {
+    Card {
+        Text("Plan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        plan.forEach { item ->
+            Text(
+                item.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (item.status == PlanStatus.IN_PROGRESS) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -311,7 +329,7 @@ private fun CommandBar(
                 )
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(onClick = onMic, enabled = checklist.micGranted) {
-                    Text(if (state.phase == Phase.LISTENING) "Listening" else "Mic")
+                    Text(if (state.phase == Phase.LISTENING || state.hearing) "Listening" else "Mic")
                 }
                 Spacer(Modifier.width(8.dp))
                 if (state.busy) {

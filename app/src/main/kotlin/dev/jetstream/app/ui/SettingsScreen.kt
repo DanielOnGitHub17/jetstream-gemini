@@ -147,6 +147,13 @@ fun SettingsScreen(
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
                         settings.handsFree,
                     ) { on -> onChange { it.copy(handsFree = on) } }
+                    Toggle(
+                        "Keep listening while working",
+                        "After you tap the mic, the microphone stays on during a task so you can correct it or add " +
+                            "something without stopping it. Say stop to end the task, or wait and go on to pause it. " +
+                            "Those three words are English only.",
+                        settings.keepListening,
+                    ) { on -> onChange { it.copy(keepListening = on) } }
                 }
 
                 Card {

@@ -6,6 +6,13 @@ import android.content.Intent
 import android.util.Log
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.SelfTest
+import dev.jetstream.app.service.JetStreamAccessibilityService
+import dev.jetstream.core.agent.ElementFormatter
+import dev.jetstream.core.screen.CoordinateMapper
+import dev.jetstream.core.screen.ScreenshotSizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import dev.jetstream.core.agent.ModelTurn
 import org.json.JSONArray
 import org.json.JSONException
@@ -19,10 +26,21 @@ import java.io.IOException
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
  * With `--es say "some request"` it sends that request to the selected engine instead, as if typed.
  * With `--ez demo true` it runs the scripted demo.
+ * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
+ * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
+ * With `--ez dump true` it logs the element list the agent would be given for the current screen.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
+        intent.getStringExtra("speak")?.let { utterance ->
+            runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong())
+            return
+        }
+        if (intent.getBooleanExtra("dump", false)) {
+            dump()
+            return
+        }
         intent.getStringExtra("say")?.let { request ->
             Log.i(TAG, "debug request: $request")
             runtime.submit(request)
@@ -46,6 +64,16 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         SelfTest.run(runtime, script)
+    }
+
+    private fun dump() {
+        val device = JetStreamAccessibilityService.connected.value ?: return
+        CoroutineScope(Dispatchers.Main).launch {
+            val display = device.displaySize()
+            val mapper = CoordinateMapper(ScreenshotSizer.targetSize(display, ScreenshotSizer.DEFAULT_LONG_EDGE), display)
+            Log.i(TAG, "DUMP foreground ${device.currentPackage()}")
+            ElementFormatter.format(device.uiTree(), mapper, 120).lineSequence().forEach { Log.i(TAG, "DUMP $it") }
+        }
     }
 
     private fun parse(text: String): List<ModelTurn> {

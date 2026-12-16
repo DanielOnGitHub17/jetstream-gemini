@@ -15,12 +15,13 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.jetstream.app.R
+import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.gesture.Gesture
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
- * The floating pill (mic, status line, STOP) and the full-screen touch-ripple layer. Both are
+ * The floating pill (mic, status line, STOP), the plan checklist under it, and the full-screen touch-ripple layer. Both are
  * accessibility overlays, so they need no extra permission and disappear with the service.
  */
 class OverlayController(
@@ -84,6 +85,28 @@ class OverlayController(
         addView(allow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
     }
 
+    private val plan = TextView(service).apply {
+        setTextColor(0xFFCBD5E1.toInt())
+        textSize = 14f
+        setLineSpacing(dp(3).toFloat(), 1f)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(0xF20B1220.toInt())
+            setStroke(dp(1), 0xFF334155.toInt())
+        }
+        setPadding(dp(16), dp(10), dp(16), dp(10))
+        maxWidth = dp(360)
+        visibility = View.GONE
+    }
+    private val panel = LinearLayout(service).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(
+            plan,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) },
+        )
+    }
+
     private val pillParams = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -115,20 +138,22 @@ class OverlayController(
         if (attached) return
         installDrag()
         windowManager.addView(ripple, rippleParams)
-        windowManager.addView(pill, pillParams)
+        windowManager.addView(panel, pillParams)
         attached = true
     }
 
     fun detach() {
         if (!attached) return
-        windowManager.removeView(pill)
+        windowManager.removeView(panel)
         windowManager.removeView(ripple)
         attached = false
     }
 
     /** While [confirming], Allow and Deny take the place of the mic and STOP so neither is hit by mistake. */
-    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean) {
+    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean, steps: List<PlanItem>) {
         status.text = text.ifBlank { IDLE_TEXT }
+        plan.text = steps.joinToString("\n")
+        plan.visibility = if (steps.isEmpty()) View.GONE else View.VISIBLE
         stop.visibility = if (busy && !confirming) View.VISIBLE else View.GONE
         mic.visibility = if (confirming) View.GONE else View.VISIBLE
         deny.visibility = if (confirming) View.VISIBLE else View.GONE
@@ -142,18 +167,18 @@ class OverlayController(
     fun setPassThrough(enabled: Boolean) {
         if (!attached) return
         pillParams.flags = if (enabled) PILL_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else PILL_FLAGS
-        windowManager.updateViewLayout(pill, pillParams)
+        windowManager.updateViewLayout(panel, pillParams)
     }
 
     /** Hides the pill for the duration of [capture] so the model never sees or taps its own controls. */
     suspend fun <T> hiddenDuring(capture: suspend () -> T): T {
         if (!attached) return capture()
-        pill.alpha = 0f
+        panel.alpha = 0f
         delay(HIDE_SETTLE_MS)
         try {
             return capture()
         } finally {
-            pill.alpha = 1f
+            panel.alpha = 1f
         }
     }
 
@@ -181,7 +206,7 @@ class OverlayController(
                         dragging = true
                         pillParams.x = (startX + dx).toInt().coerceAtLeast(0)
                         pillParams.y = (startY + dy).toInt().coerceAtLeast(0)
-                        windowManager.updateViewLayout(pill, pillParams)
+                        windowManager.updateViewLayout(panel, pillParams)
                     }
                 }
             }
