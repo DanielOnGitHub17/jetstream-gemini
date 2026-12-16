@@ -1,0 +1,147 @@
+package dev.jetstream.core.tools
+
+import dev.jetstream.core.gesture.Gesture
+import dev.jetstream.core.screen.Size
+
+sealed interface ParseResult {
+    data class Ok(val action: AgentAction) : ParseResult
+    data class Invalid(val reason: String) : ParseResult
+}
+
+/**
+ * Validates raw tool input before anything touches the device. The API's strict mode already
+ * constrains the shape; this re-checks it and adds the range checks a JSON schema cannot express.
+ */
+class ToolInputParser(private val image: Size) {
+
+    fun parse(call: ToolCall): ParseResult = try {
+        ParseResult.Ok(parseOrThrow(call))
+    } catch (e: InvalidInput) {
+        ParseResult.Invalid(e.message ?: "invalid input")
+    }
+
+    private class InvalidInput(message: String) : Exception(message)
+
+    private fun parseOrThrow(call: ToolCall): AgentAction {
+        val input = Fields(call.input)
+        val action = when (call.name) {
+            ToolCatalog.TAP -> AgentAction.Tap(input.point("x", "y"))
+            ToolCatalog.DOUBLE_TAP -> AgentAction.DoubleTap(input.point("x", "y"))
+            ToolCatalog.LONG_PRESS ->
+                AgentAction.LongPress(input.point("x", "y"), input.long("duration_ms", 300, 5000))
+            ToolCatalog.SWIPE -> AgentAction.Swipe(
+                input.point("x1", "y1"), input.point("x2", "y2"), input.long("duration_ms", 50, 5000)
+            )
+            ToolCatalog.DRAG -> AgentAction.Drag(
+                input.point("x1", "y1"), input.point("x2", "y2"), input.long("hold_ms", 0, 5000)
+            )
+            ToolCatalog.PINCH -> AgentAction.Pinch(
+                input.point("center_x", "center_y"),
+                input.distance("start_distance"),
+                input.distance("end_distance"),
+            )
+            ToolCatalog.MULTI_TOUCH -> AgentAction.MultiTouch(strokes(input.list("strokes", 1, Gesture.MAX_STROKES)))
+            ToolCatalog.TYPE_TEXT -> AgentAction.TypeText(
+                input.string("text", MAX_TEXT, allowEmpty = true),
+                input.boolean("replace"),
+                input.boolean("submit"),
+            )
+            ToolCatalog.PRESS_KEY -> {
+                val name = input.string("key", 32)
+                val key = Key.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: throw InvalidInput("key must be one of ${ToolCatalog.KEYS.joinToString()}")
+                AgentAction.PressKey(key)
+            }
+            ToolCatalog.OPEN_APP -> AgentAction.OpenApp(input.string("name", 100))
+            ToolCatalog.WAIT -> AgentAction.Wait(input.long("ms", 100, 10_000))
+            ToolCatalog.SCREENSHOT -> AgentAction.TakeScreenshot
+            ToolCatalog.ASK_USER -> AgentAction.AskUser(input.string("question", 500))
+            else -> throw InvalidInput("unknown tool \"${call.name}\"")
+        }
+        input.rejectUnknown()
+        return action
+    }
+
+    private fun strokes(raw: List<Any?>): List<StrokeSpec> {
+        val strokes = raw.mapIndexed { i, item ->
+            val fields = Fields(item as? Map<*, *> ?: throw InvalidInput("strokes[$i] must be an object"))
+            val points = fields.list("points", 1, MAX_POINTS).mapIndexed { j, p ->
+                val pf = Fields(p as? Map<*, *> ?: throw InvalidInput("strokes[$i].points[$j] must be an object"))
+                pf.point("x", "y").also { pf.rejectUnknown() }
+            }
+            StrokeSpec(points, fields.long("start_ms", 0, 10_000), fields.long("duration_ms", 20, 10_000))
+                .also { fields.rejectUnknown() }
+        }
+        if (strokes.maxOf { it.startMs + it.durationMs } > Gesture.MAX_DURATION_MS) {
+            throw InvalidInput("gesture is longer than ${Gesture.MAX_DURATION_MS} ms")
+        }
+        return strokes
+    }
+
+    private inner class Fields(private val map: Map<*, *>) {
+        private val seen = mutableSetOf<String>()
+
+        private fun raw(name: String): Any {
+            seen += name
+            return map[name] ?: throw InvalidInput("missing \"$name\"")
+        }
+
+        fun rejectUnknown() {
+            val unknown = map.keys.map { it.toString() } - seen
+            if (unknown.isNotEmpty()) throw InvalidInput("unexpected field(s): ${unknown.joinToString()}")
+        }
+
+        fun number(name: String): Double {
+            val value = (raw(name) as? Number)?.toDouble() ?: throw InvalidInput("\"$name\" must be a number")
+            if (value.isNaN() || value.isInfinite()) throw InvalidInput("\"$name\" must be finite")
+            return value
+        }
+
+        fun long(name: String, min: Long, max: Long): Long {
+            val value = number(name)
+            if (value != Math.floor(value)) throw InvalidInput("\"$name\" must be a whole number")
+            if (value < min || value > max) throw InvalidInput("\"$name\" must be between $min and $max")
+            return value.toLong()
+        }
+
+        fun point(xName: String, yName: String): ImagePoint {
+            val x = number(xName)
+            val y = number(yName)
+            if (x < 0 || x > image.width || y < 0 || y > image.height) {
+                throw InvalidInput(
+                    "($x, $y) is outside the ${image.width}x${image.height} screenshot; " +
+                        "use pixel coordinates of the latest screenshot"
+                )
+            }
+            return ImagePoint(x, y)
+        }
+
+        fun distance(name: String): Double {
+            val value = number(name)
+            val max = 2.0 * maxOf(image.width, image.height)
+            if (value < 0 || value > max) throw InvalidInput("\"$name\" must be between 0 and ${max.toInt()}")
+            return value
+        }
+
+        fun string(name: String, maxLength: Int, allowEmpty: Boolean = false): String {
+            val value = raw(name) as? String ?: throw InvalidInput("\"$name\" must be a string")
+            if (!allowEmpty && value.isBlank()) throw InvalidInput("\"$name\" must not be empty")
+            if (value.length > maxLength) throw InvalidInput("\"$name\" is longer than $maxLength characters")
+            return value
+        }
+
+        fun boolean(name: String): Boolean =
+            raw(name) as? Boolean ?: throw InvalidInput("\"$name\" must be true or false")
+
+        fun list(name: String, min: Int, max: Int): List<Any?> {
+            val value = raw(name) as? List<*> ?: throw InvalidInput("\"$name\" must be an array")
+            if (value.size < min || value.size > max) throw InvalidInput("\"$name\" must have $min to $max items")
+            return value
+        }
+    }
+
+    companion object {
+        const val MAX_TEXT = 4000
+        const val MAX_POINTS = 50
+    }
+}

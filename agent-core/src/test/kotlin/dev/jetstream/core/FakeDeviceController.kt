@@ -1,0 +1,68 @@
+package dev.jetstream.core
+
+import dev.jetstream.core.device.AppInfo
+import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.GlobalAction
+import dev.jetstream.core.device.Screenshot
+import dev.jetstream.core.device.SetTextResult
+import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.gesture.Gesture
+import dev.jetstream.core.screen.Size
+
+class FakeDeviceController(
+    var display: Size = Size(2560, 1600),
+    var foreground: String? = "com.android.launcher",
+    var elements: List<UiElement> = emptyList(),
+    var apps: List<AppInfo> = listOf(
+        AppInfo("Settings", "com.android.settings"),
+        AppInfo("YouTube", "com.google.android.youtube"),
+        AppInfo("My Bank", "com.example.bank"),
+    ),
+) : DeviceController {
+    val log = mutableListOf<String>()
+    val gestures = mutableListOf<Gesture>()
+    var screenshots = 0
+    var setTextResult = SetTextResult.OK
+    var onDispatch: suspend () -> Unit = {}
+
+    override suspend fun displaySize(): Size = display
+
+    override suspend fun screenshot(target: Size, jpegQuality: Int): Screenshot {
+        screenshots++
+        return Screenshot(byteArrayOf(1, 2, 3), target, display)
+    }
+
+    override suspend fun uiTree(): List<UiElement> = elements
+
+    override suspend fun dispatch(gesture: Gesture): Boolean {
+        onDispatch()
+        gestures += gesture
+        log += "gesture"
+        return true
+    }
+
+    override suspend fun setText(text: String, replace: Boolean): SetTextResult {
+        log += "setText:$text:$replace"
+        return setTextResult
+    }
+
+    override suspend fun imeEnter(): Boolean {
+        log += "enter"
+        return true
+    }
+
+    override suspend fun globalAction(action: GlobalAction): Boolean {
+        log += "global:$action"
+        return true
+    }
+
+    override suspend fun launchableApps(): List<AppInfo> = apps
+
+    override suspend fun openApp(packageName: String): Boolean {
+        log += "open:$packageName"
+        foreground = packageName
+        return true
+    }
+
+    override suspend fun currentPackage(): String? = foreground
+}
