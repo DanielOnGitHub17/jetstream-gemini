@@ -33,8 +33,7 @@ the microphone does a few seconds before a spoken request.
 
 All runs below are on the Pixel Tablet emulator (Android 17, 2560x1600, software rendering) on one
 PC, over home Wi-Fi, in December 2026. The emulator draws slowly: opening a settings page and
-re-theming it takes it two to three seconds, which shows up as "acting". A real tablet should spend
-less there; it has not been measured yet. Each configuration was run once or twice, so differences
+re-theming it takes it two to three seconds, which shows up as "acting". The real tablet has its own section below. Each configuration was run once or twice, so differences
 of a second or two between rows are noise, and "4 of 4" means four tasks, not a success rate.
 
 ## Before
@@ -78,6 +77,28 @@ Two tasks got much faster and two did not. Search and Do Not Disturb still need 
 a screen it could not predict (this Android version puts Do Not Disturb behind a "Modes" page whose
 "Turn on now" button is not in the accessibility tree at all), so they still take three or four
 round trips.
+
+## On a real Pixel Tablet
+
+The owner's Pixel Tablet (Android 17), same Wi-Fi, Fable 5.2 at low effort, model path only. The
+timer task was left out there because the benchmark force-stops the Clock app around it.
+
+| Task | Result | Total s | Requests | Actions | Model s | Screen s | Acting s | Waiting s | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dark theme | ok | 6.1 | 1 | 3 | 2.6 | 0.6 | 2.8 | 0.0 | $0.04 |
+| dark theme, instant command | ok | 2.0 | 0 | | | | | | $0.00 |
+| search | ok | 8.3 | 2 | 3 | 4.2 | 0.8 | 2.2 | 1.0 | $0.07 |
+| Do Not Disturb, first run | ok | 72.7 | 13 | 23 | 32.0 | 5.3 | 28.7 | 6.6 | $0.48 |
+| Do Not Disturb, after the fix below | ok | 41.8 | 10 | 18 | 22.6 | 4.7 | 10.0 | 4.3 | $0.37 |
+
+Do Not Disturb is the slow one, and it is slow for a reason the direct tools cannot fix yet. On this
+Android version it is a "mode" with a "Turn on now" button that the accessibility tree does not
+contain, and the first run spent 28.7 s on label lookups that could never succeed: each took 3 to 4
+seconds because reading the tree on a busy device is slower than on the emulator. Lookups are now
+capped at 1.2 s, the failure message tells the model to tap by coordinates when it can see the
+target, and the list of labels it returns starts with the window in use and not the status bar.
+That took the task to 41.8 s. It is still ten round trips of looking and tapping, which is what
+every task was before this work.
 
 ## What each change bought
 
@@ -188,7 +209,8 @@ Deepgram is the one to try first, as an optional provider behind its own key.
 
 ## Known gaps
 
-- Nothing here has been measured on a real device yet.
+- Do Not Disturb on Android 16 and later is still slow (see the tablet section). A direct route would need notification-policy access, which JetStream does not ask for.
+- The real tablet was measured once per task.
 - One or two runs per configuration. Model latency also varies by time of day.
 - The four tasks lean on system settings, which is where the direct tools help most. A task inside a
   third-party app still costs a round trip per screen.
