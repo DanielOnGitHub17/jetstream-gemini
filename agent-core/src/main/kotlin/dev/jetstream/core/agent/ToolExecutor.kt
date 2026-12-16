@@ -225,7 +225,7 @@ class ToolExecutor(
             val (from, to) = ScrollTargets.swipe(bounds, action.direction)
             if (!device.dispatch(Gestures.swipe(from, to, SCROLL_MS))) return ToolOutcome("The system did not perform the scroll.", isError = true)
             lastTouched = from
-            device.awaitIdle(QUIET_MS, SETTLE_MS)
+            device.awaitIdle(QUIET_MS, PAGE_SETTLE_MS)
             val next = device.uiTree()
             if (ScreenFinder.signature(next) == ScreenFinder.signature(tree)) {
                 return if (moved == 0) {
@@ -250,7 +250,7 @@ class ToolExecutor(
             if (!device.dispatch(Gestures.swipe(from, to, SCROLL_MS))) {
                 return ToolOutcome("The system did not perform the scroll.", isError = true)
             }
-            device.awaitIdle(QUIET_MS, SETTLE_MS)
+            device.awaitIdle(QUIET_MS, PAGE_SETTLE_MS)
             val next = device.uiTree()
             if (ScreenFinder.signature(next) == ScreenFinder.signature(tree)) {
                 return ToolOutcome("Reached the end of the list without finding \"${action.text}\".", isError = true)
@@ -347,6 +347,9 @@ class ToolExecutor(
         const val PAGE_POLL_MS = 100L
         const val QUIET_MS = 200L
         const val SETTLE_MS = 1200L
+
+        /** A screen that never goes quiet, such as one playing video, would otherwise cost the full wait on every page. */
+        const val PAGE_SETTLE_MS = 600L
         const val MAX_SCROLLS = 8
         const val SCROLL_MS = 250L
 

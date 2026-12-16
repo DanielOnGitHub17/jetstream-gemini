@@ -211,6 +211,11 @@ fun SettingsScreen(
                         "Slower. Haiku and Sonnet can skip it; Fable and Opus always think.",
                         settings.thinking,
                     ) { on -> onChange { it.copy(thinking = on) } }
+                    if (settings.provider == Provider.OPENAI) Toggle(
+                        "Priority replies",
+                        "Asks OpenAI for its priority tier. Replies come back noticeably sooner; OpenAI charges more per token for it.",
+                        settings.priorityTier,
+                    ) { on -> onChange { it.copy(priorityTier = on) } }
                     Toggle(
                         "Instant commands",
                         "\"Open Clock\", \"go home\", \"go back\" and switches such as dark theme, Wi-Fi and Bluetooth are done on the device straight away, with no model request.",

@@ -114,7 +114,9 @@ class OpenAiModelSession(
         "max_output_tokens" to MAX_OUTPUT_TOKENS,
         "stream" to true,
         "store" to false,
-    )
+        // Sends every request with this prompt to the same cache, so the warm-up and the task share it.
+        "prompt_cache_key" to CACHE_KEY,
+    ) + if (config.priorityTier) mapOf("service_tier" to "priority") else emptyMap()
 
     /** Tool results first, in the order the calls were made, then the new message. */
     private fun items(turn: UserTurn): List<Any> {
@@ -183,6 +185,39 @@ class OpenAiModelSession(
         }
 
         fun create(apiKey: String, config: AgentConfig): OpenAiModelSession = OpenAiModelSession(shared, apiKey, config)
+
+        const val CACHE_KEY = "jetstream-agent"
+
+        @Volatile
+        private var warm: Pair<String, Long>? = null
+
+        /** OpenAI keeps a cached prompt for five to ten minutes after its last use. */
+        private const val WARM_FOR_NANOS = 240_000_000_000L
+
+        /**
+         * Sends the tools and instructions ahead of the first request, with a reply of a few tokens.
+         * That opens the connection the task will reuse and puts the fixed part of the prompt in the
+         * cache. Skipped while both are still warm from recent use.
+         */
+        suspend fun warm(apiKey: String, config: AgentConfig, http: OkHttpClient = shared, url: String = URL) {
+            val key = "${config.model}/${config.strictApprovals}/${config.spokenReplies}/${config.priorityTier}"
+            warm?.let { (warmed, at) -> if (warmed == key && System.nanoTime() - at < WARM_FOR_NANOS) return }
+            warm = key to System.nanoTime()
+            val session = OpenAiModelSession(http, apiKey, config, url)
+            val body = session.body(listOf(mapOf("role" to "user", "content" to "."))) +
+                mapOf("stream" to false, "max_output_tokens" to WARM_OUTPUT_TOKENS, "reasoning" to mapOf("effort" to "none"))
+            val request = Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
+                .post(JSON.writeValueAsString(body).toRequestBody(MEDIA)).build()
+            try {
+                runInterruptible(Dispatchers.IO) { http.newCall(request).execute().use { if (!it.isSuccessful) warm = null } }
+            } catch (e: IOException) {
+                // The request that follows will report whatever is wrong.
+                warm = null
+            }
+        }
+
+        /** The smallest reply the API accepts. */
+        private const val WARM_OUTPUT_TOKENS = 16
 
         private fun effort(effort: Effort) = effort.name.lowercase()
 

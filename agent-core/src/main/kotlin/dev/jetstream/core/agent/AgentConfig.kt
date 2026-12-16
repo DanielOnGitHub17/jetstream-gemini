@@ -34,6 +34,8 @@ data class AgentConfig(
     val spokenReplies: Boolean = true,
     /** Turns the model's thinking down as far as that model allows, for speed. */
     val quickThinking: Boolean = true,
+    /** Asks OpenAI for its priority tier: faster replies at a higher price per token. */
+    val priorityTier: Boolean = false,
 ) {
     init {
         require(stepCap in 1..200) { "stepCap must be between 1 and 200" }

@@ -28,6 +28,7 @@ import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.agent.ModelSessions
 import dev.jetstream.core.agent.Provider
+import dev.jetstream.core.openai.OpenAiModelSession
 import dev.jetstream.core.agent.SpeechKind
 import dev.jetstream.core.agent.TaskState
 import dev.jetstream.core.agent.Triage
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.Locale
 
 /** [PLAN] is three settings with a spoken correction midway; [SEARCH] is the shorter tour of Settings search. */
@@ -408,7 +410,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val current = settings.settings.value
         if (current.engine != Engine.CLAUDE) return
         val key = settings.apiKey() ?: return
-        scope.launch { ClaudeModelSession.warm(key, current.agentConfig()) }
+        scope.launch {
+            if (current.provider == Provider.OPENAI) OpenAiModelSession.warm(key, current.agentConfig())
+            else ClaudeModelSession.warm(key, current.agentConfig())
+        }
     }
 
     fun newConversation() {
@@ -518,6 +523,20 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         mutableState.update { it.copy(hearing = true, status = if (it.busy) it.status else "Listening…") }
         session.start()
         return session
+    }
+
+    private val timings = File(context.filesDir, "timings.log")
+
+    /**
+     * Timing lines go to a small file as well as the log, because a device's log keeps only the
+     * last minute or so. They hold numbers and tool names, never what was said or seen.
+     */
+    private fun journal(line: String) {
+        Log.i(TAG, line)
+        runCatching {
+            if (timings.length() > JOURNAL_BYTES) timings.writeText(timings.readLines().takeLast(JOURNAL_LINES).joinToString("\n", postfix = "\n"))
+            timings.appendText("${java.time.Instant.now()} ${settings.settings.value.provider.name.lowercase()} $line\n")
+        }
     }
 
     private var bridge: PcBridge? = null
@@ -692,8 +711,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             is AgentEvent.StepTimed -> {
                 val t = event.timing
                 taskSteps += t
-                Log.i(
-                    TAG,
+                journal(
                     "timing: step ${t.step} observe=${t.observeMs} first_byte=${t.firstByteMs} reply=${t.replyMs} act=${t.actMs} " +
                         "settle=${t.settleMs} in=${t.usage.totalInputTokens} cached=${t.usage.cacheReadTokens} " +
                         "out=${t.usage.outputTokens} tools=${t.tools.joinToString("+").ifEmpty { "none" }}",
@@ -736,8 +754,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val settling = taskSteps.sumOf { it.settleMs }
         val actions = taskSteps.sumOf { it.tools.size } + (repeated?.actions ?: 0)
         val repeating = repeated?.tookMs ?: 0
-        Log.i(
-            TAG,
+        journal(
             "timing: task total=$total requests=${taskSteps.size} actions=$actions model=$model screen=$screen " +
                 "act=$acting settle=$settling repeat=$repeating other=${total - model - screen - acting - settling - repeating}",
         )
@@ -818,7 +835,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             val began = SystemClock.elapsedRealtime()
             val heard = try {
                 voiceIn.listen(
-                    onBegin = { mutableState.update { it.copy(voiced = true, answer = null) } },
+                    onBegin = {
+                        mutableState.update { it.copy(voiced = true, answer = null) }
+                        // Listening can go on for a long time; the cache from the mic press may have gone cold.
+                        if (task?.isActive != true) warmUp()
+                    },
                     onReady = { mutableState.update { it.copy(micLive = true) } },
                     onPartial = ::setStatus,
                 )
@@ -929,6 +950,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160
         const val BRIDGE_HOLD_MS = 15_000L
+        const val JOURNAL_BYTES = 64 * 1024L
+        const val JOURNAL_LINES = 200
         const val STOPPED_ON_DEVICE = "The user pressed STOP on the device. Do not send more actions; ask them what they want."
         const val ANSWER_SHOWN_MS = 12_000L
         const val REFUSED_WITHIN_MS = 300L

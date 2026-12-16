@@ -98,6 +98,8 @@ data class AppSettings(
     /** Off sends speech to the device's default recognizer, for a device whose on-device one hears nothing. */
     val onDeviceSpeech: Boolean = true,
     /** Lets an agent on a PC, connected by USB, use the device through JetStream's tools. */
+    /** OpenAI only: faster replies at a higher price. */
+    val priorityTier: Boolean = false,
     val pcBridge: Boolean = false,
     val pcBridgeToken: String = "",
     val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
@@ -128,6 +130,7 @@ data class AppSettings(
         strictApprovals = strictApprovals,
         spokenReplies = speakReplies,
         quickThinking = !thinking,
+        priorityTier = priorityTier,
         // With speech sorted, a real correction interrupts by itself, so nothing is held back while someone talks.
         speechHoldMs = if (speechSorting == SpeechSorting.OFF) 4000 else 0,
     )
@@ -181,6 +184,7 @@ class SettingsStore(context: Context) {
             .putBoolean("showText", s.showText)
             .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
             .putBoolean("pcBridge", s.pcBridge)
+            .putBoolean("priorityTier", s.priorityTier)
             .putString("pcBridgeToken", s.pcBridgeToken)
             .putString("speechSorting", s.speechSorting.name)
             .putBoolean("acknowledge", s.acknowledge)
@@ -214,6 +218,7 @@ class SettingsStore(context: Context) {
             showText = prefs.getBoolean("showText", d.showText),
             onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
             pcBridge = prefs.getBoolean("pcBridge", d.pcBridge),
+            priorityTier = prefs.getBoolean("priorityTier", d.priorityTier),
             pcBridgeToken = prefs.getString("pcBridgeToken", d.pcBridgeToken)!!,
             speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),
             acknowledge = prefs.getBoolean("acknowledge", d.acknowledge),
