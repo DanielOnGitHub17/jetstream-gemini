@@ -162,8 +162,16 @@ class SettingsStore(context: Context) {
     val hasApiKey: StateFlow<Boolean> get() = keyPresent
 
     fun update(transform: (AppSettings) -> AppSettings) {
+        val before = state.value
         state.update(transform)
         val s = state.value
+        // Which switch moved and when, so a session's log can say why it started or stopped talking or listening.
+        listOf(
+            "Speak replies" to (before.speakReplies to s.speakReplies), "Hands-free" to (before.handsFree to s.handsFree),
+            "Keep listening" to (before.keepListening to s.keepListening), "Voice engine" to (before.voiceEngine to s.voiceEngine),
+            "On-device speech" to (before.onDeviceSpeech to s.onDeviceSpeech),
+            "Speech recognition by OpenAI" to (before.openAiSpeech to s.openAiSpeech),
+        ).filter { it.second.first != it.second.second }.forEach { (name, change) -> Log.i("JetStream", "settings: $name ${change.first} -> ${change.second}") }
         keyPresent.value = secrets.contains(slot(s.provider))
         prefs.edit()
             .putString("engine", s.engine.name)

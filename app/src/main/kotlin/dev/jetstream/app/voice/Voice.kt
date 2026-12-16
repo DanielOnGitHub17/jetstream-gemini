@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import dev.jetstream.app.BuildConfig
 import dev.jetstream.core.voice.PhraseEnd
 import dev.jetstream.core.voice.ListeningWatch
 import android.speech.tts.TextToSpeech
@@ -176,7 +177,7 @@ class VoiceInput(
                         Log.i(TAG, "voice: speech ${now - began} ms, end-of-speech wait ${now - lastWord} ms, ended by $how, " +
                             (if (onDevice) "on-device" else "default") + " recognizer")
                     }
-                    if (text.isNullOrBlank() && error == SpeechRecognizer.ERROR_NO_MATCH && voicedMs >= MISSED_AFTER_MS) {
+                    if (text.isNullOrBlank() && error in QUIET_ERRORS && voicedMs >= MISSED_AFTER_MS) {
                         missedSpeech = true
                         Log.i(TAG, "voice: a voice for $voicedMs ms and no words from the recognizer")
                     }
@@ -310,9 +311,10 @@ class VoiceInput(
     private fun recognized(bundle: Bundle): Recognized? {
         val all = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }.orEmpty()
         val text = all.firstOrNull() ?: return null
-        // Recognizers report -1 when they have no confidence to give.
-        val confidence = bundle.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f }
+        // Recognizers report -1 when they have no confidence to give, and the on-device one reports 0 for every phrase.
+        val confidence = bundle.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it > 0f }
         Log.i(TAG, "voice: ${all.size} alternative${if (all.size == 1) "" else "s"}, confidence ${confidence?.let { "%.2f".format(it) } ?: "not given"}")
+        if (BuildConfig.DEBUG && all.size > 1) Log.i(TAG, "voice: other readings: " + all.drop(1).joinToString(" | "))
         return Recognized(text, all.distinct(), confidence)
     }
 
@@ -364,7 +366,7 @@ class VoiceInput(
         const val ALTERNATIVES = 5
         const val MAX_HINTS = 100
         const val FINAL_WAIT_MS = 500L
-        const val MISSED_AFTER_MS = 1000L
+        const val MISSED_AFTER_MS = 500L
         const val LEVEL_GAP_MS = 200L
         const val LANGUAGES_WITHIN_MS = 4000L
         const val SEGMENT_SILENCE_MS = 1200L
