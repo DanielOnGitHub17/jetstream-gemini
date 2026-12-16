@@ -95,6 +95,8 @@ data class AppSettings(
     val speakReplies: Boolean = false,
     /** Off by default: the pill and the app show what JetStream is doing, not what was said or answered. */
     val showText: Boolean = false,
+    /** Off sends speech to the device's default recognizer, for a device whose on-device one hears nothing. */
+    val onDeviceSpeech: Boolean = true,
     val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
     /** Says "On it" as soon as a spoken request is understood, while the model is still working out the first step. */
     val acknowledge: Boolean = true,
@@ -174,6 +176,7 @@ class SettingsStore(context: Context) {
             .putBoolean("keepListening", s.keepListening)
             .putBoolean(SPEAK_REPLIES, s.speakReplies)
             .putBoolean("showText", s.showText)
+            .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
             .putString("speechSorting", s.speechSorting.name)
             .putBoolean("acknowledge", s.acknowledge)
             .putString("voiceEngine", s.voiceEngine.name)
@@ -204,6 +207,7 @@ class SettingsStore(context: Context) {
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean(SPEAK_REPLIES, d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
+            onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
             speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),
             acknowledge = prefs.getBoolean("acknowledge", d.acknowledge),
             voiceEngine = runCatching { VoiceEngine.valueOf(prefs.getString("voiceEngine", d.voiceEngine.name)!!) }.getOrDefault(d.voiceEngine),
