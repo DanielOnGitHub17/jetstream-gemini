@@ -292,7 +292,9 @@ class AgentRuntime(
         val current = settings.settings.value
         val device = JetStreamAccessibilityService.connected.value ?: return
         if (!current.startWhileJudging || current.engine != Engine.CLAUDE || live != null || task?.isActive == true) return
-        if (current.instantCommands && LocalCommands.parse(said) != null) return
+        // "Open" something that is no installed app comes here too, and ends up with the model.
+        val command = LocalCommands.parse(said)
+        if (current.instantCommands && command != null && command !is LocalCommands.Command.Open) return
         val key = settings.apiKey() ?: return
         loopFor(device, current, key).prepare(said, scope)
     }
@@ -495,7 +497,7 @@ class AgentRuntime(
 
     private fun discardAhead() {
         loop?.discardPrepared()?.let { inTime ->
-            Log.i(TAG, "sent ahead: thrown away, ${if (inTime) "before the model replied" else "after the model replied, so the next request starts a new conversation"}")
+            Log.i(TAG, "sent ahead: thrown away ${if (inTime) "before" else "after"} the model replied")
         }
     }
 

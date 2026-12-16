@@ -107,13 +107,13 @@ class AgentLoop(
     /** True when the run before this one was cancelled, which is how a stop reaches the loop. */
     private var stopped = false
 
-    private class Ahead(val turn: UserTurn, val reply: ModelTurn, val seen: Seen?)
+    private class Ahead(val turn: UserTurn, val reply: ModelTurn, val seen: Seen?, val mark: Any?)
     private class Prepared(val request: String, val first: Deferred<Ahead?>)
 
     private var prepared: Prepared? = null
     private var lastSeen: Seen? = null
 
-    /** True once a reply was thrown away after the model had given it: the conversation then holds a request nobody made. */
+    /** True once a reply was thrown away after the model had given it and could not be taken back: the conversation then holds a request nobody made. */
     var spoiled = false
         private set
 
@@ -133,8 +133,9 @@ class AgentLoop(
                 if (shortcuts != null && unrepeatable == null && shortcuts.find(request, device.currentPackage(), config.strictApprovals) != null) return@async null
                 val turn = UserTurn(owed.map(::withoutImages), told(request).map { Part.Text(it) } + observe())
                 val seen = lastSeen
+                val mark = session.mark()
                 try {
-                    Ahead(turn, session.send(turn) {}, seen)
+                    Ahead(turn, session.send(turn) {}, seen, mark)
                 } catch (e: ModelException) {
                     null
                 }
@@ -146,10 +147,11 @@ class AgentLoop(
     fun discardPrepared(): Boolean? {
         val ahead = prepared ?: return null
         prepared = null
-        val late = ahead.first.isCompleted && !ahead.first.isCancelled && ahead.first.getCompleted() != null
-        if (late) spoiled = true
+        val replied = if (ahead.first.isCompleted && !ahead.first.isCancelled) ahead.first.getCompleted() else null
+        // The reply is taken back out of the conversation where the session can do that.
+        if (replied != null) replied.mark?.let(session::rewind) ?: run { spoiled = true }
         ahead.first.cancel()
-        return !late
+        return replied == null
     }
 
     private fun told(request: String) = listOfNotNull(STOPPED_NOTE.takeIf { stopped }) + unheard + request
