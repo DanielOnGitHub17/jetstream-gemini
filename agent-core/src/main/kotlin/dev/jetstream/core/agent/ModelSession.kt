@@ -60,6 +60,14 @@ interface ModelSession {
     suspend fun send(turn: UserTurn, onText: (String) -> Unit = {}): ModelTurn
 }
 
+/** The session for whichever provider [config] names. */
+object ModelSessions {
+    fun create(apiKey: String, config: AgentConfig): ModelSession = when (config.provider) {
+        Provider.OPENAI -> dev.jetstream.core.openai.OpenAiModelSession.create(apiKey, config)
+        else -> dev.jetstream.core.claude.ClaudeModelSession.create(apiKey, config)
+    }
+}
+
 /** Replays a fixed list of model turns. Used by tests and the on-device self-test. */
 class ScriptedModelSession(turns: List<ModelTurn>) : ModelSession {
     private val remaining = ArrayDeque(turns)

@@ -14,6 +14,10 @@ What exists today is the Android app in this repository. Everything under "Other
 8. **Confirmation gate and the stop, wait and go on words in more languages**, and for buttons that have an icon but no label.
 9. **Fast-mode rate limits:** fall back to standard speed on a 429 instead of failing the task.
 
+### Would a shell route (Shizuku, adb) add much?
+
+Not built, and JetStream does not use adb, root or Shizuku. For what people ask for most, the ordinary app permissions already cover it: Do Not Disturb, brightness, volume, flashlight, media keys, the clipboard and hand-offs to other apps are direct commands today. A shell would add the switches Android reserves for the system: Wi-Fi, Bluetooth, mobile data, airplane mode, location, battery saver, dark theme and granting permissions. Those currently take one model request plus a settings page (2 to 6 s) instead of milliseconds. The price is a setup most users will not do (developer options, wireless debugging, a second app) and a much larger blast radius if the model is wrong. Worth offering only as an opt-in for people who already run Shizuku; not a default.
+
 ## Other platforms (not started)
 
 `agent-core` was kept free of Android so that these could reuse it. Each platform needs a new `DeviceController`: a way to take a screenshot, list on-screen elements, inject touches or pointer events, and type.

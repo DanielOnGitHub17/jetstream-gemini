@@ -71,6 +71,28 @@ fun SettingsScreen(
                 }
 
                 Card {
+                    Title("Direct controls")
+                    Hint("Two things JetStream can do instantly, without working through a settings screen, once you allow them here. Without them it still does both, on screen and more slowly. The status below is as of opening this page.")
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val controls = androidx.compose.runtime.remember { dev.jetstream.app.service.DirectControls(context) }
+                    listOf(
+                        Triple("Do Not Disturb", controls.canSetDoNotDisturb, android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                        Triple("Brightness (change system settings)", controls.canWriteSettings, android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS),
+                    ).forEach { (name, granted, action) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (granted) "$name: allowed" else "$name: not allowed yet", Modifier.weight(1f))
+                            if (!granted) TextButton(onClick = {
+                                val intent = android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (action == android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS) {
+                                    intent.data = android.net.Uri.parse("package:" + context.packageName)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }) { Text("Allow") }
+                        }
+                    }
+                }
+
+                Card {
                     Title("Engine")
                     listOf(
                         Engine.CLAUDE to "Claude, with your own API key",
@@ -96,6 +118,7 @@ fun SettingsScreen(
                     listOf(
                         Provider.ANTHROPIC to "Anthropic, directly (api.anthropic.com)",
                         Provider.OPENROUTER to "OpenRouter (openrouter.ai), which passes them on to a model host and bills you",
+                        Provider.OPENAI to "OpenAI, directly (api.openai.com), for its GPT models",
                     ).forEach { (provider, label) ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -123,6 +146,21 @@ fun SettingsScreen(
                             label = { Text(Provider.OPENROUTER.defaultModel) },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         )
+                    } else if (settings.provider == Provider.OPENAI) {
+                        Hint("GPT models are an alternative engine. JetStream is built and tested mostly with Claude; see docs/performance.md for how they compare.")
+                        AgentConfig.OPENAI_MODELS.forEach { model ->
+                            Row(
+                                Modifier.fillMaxWidth().selectable(
+                                    selected = settings.openAiModel == model,
+                                    role = Role.RadioButton,
+                                    onClick = { onChange { it.copy(openAiModel = model) } },
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = settings.openAiModel == model, onClick = null, modifier = Modifier.padding(10.dp))
+                                Text(model, fontFamily = FontFamily.Monospace)
+                            }
+                        }
                     } else SpeedProfile.entries.forEach { profile ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -168,7 +206,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    if (settings.provider == Provider.ANTHROPIC) Toggle(
+                    if (settings.provider != Provider.OPENROUTER) Toggle(
                         "Think before each step",
                         "Slower. Haiku and Sonnet can skip it; Fable and Opus always think.",
                         settings.thinking,
@@ -215,6 +253,12 @@ fun SettingsScreen(
                     Toggle("Speak replies", "Read answers and questions aloud.", settings.speakReplies) { on ->
                         onChange { it.copy(speakReplies = on) }
                     }
+                    Toggle(
+                        "Show text",
+                        "Show what was heard, the replies and the checklist on the pill and in the app. Off, you see only " +
+                            "that it is listening or working, plus questions, confirmations and errors.",
+                        settings.showText,
+                    ) { on -> onChange { it.copy(showText = on) } }
                     Labelled("Act after a pause of", if (settings.speechSettleMs == 0) "the recognizer decides" else "${settings.speechSettleMs} ms")
                     Slider(
                         value = settings.speechSettleMs.toFloat(),
@@ -222,6 +266,46 @@ fun SettingsScreen(
                         valueRange = 0f..2000f,
                     )
                     Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
+                    Toggle(
+                        "Say \"On it\"",
+                        "Acknowledge a spoken request at once, while the first step is still being worked out.",
+                        settings.acknowledge,
+                    ) { on -> onChange { it.copy(acknowledge = on) } }
+                    Labelled("Tell side talk from instructions", settings.speechSorting.label)
+                    Hint("While a task runs the microphone hears everything. This sorts each sentence: murmurs and talk with other people are dropped, a correction interrupts, anything else is passed on without interrupting. The sentence and the task's checklist are sent to the model that sorts them.")
+                    dev.jetstream.app.settings.SpeechSorting.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.speechSorting == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(speechSorting = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.speechSorting == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
+                    Labelled("Voice engine", settings.voiceEngine.label)
+                    dev.jetstream.app.settings.VoiceEngine.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.voiceEngine == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(voiceEngine = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.voiceEngine == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
                     Toggle(
                         "Hands-free",
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
@@ -286,7 +370,7 @@ fun SettingsScreen(
                             onValueChange = { key = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text(if (hasKey) "Replace key" else if (settings.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
+                            label = { Text(if (hasKey) "Replace key" else keyHint(settings.provider)) },
                             visualTransformation = PasswordVisualTransformation(),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -335,4 +419,10 @@ private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (B
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+internal fun keyHint(provider: Provider): String = when (provider) {
+    Provider.ANTHROPIC -> "sk-ant-…"
+    Provider.OPENROUTER -> "sk-or-…"
+    Provider.OPENAI -> "sk-…"
 }

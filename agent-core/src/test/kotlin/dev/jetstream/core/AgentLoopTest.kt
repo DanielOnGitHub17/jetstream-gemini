@@ -81,6 +81,24 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `stopping while the screen settles after an action leaves it answered for the next run`() = runTest {
+        val session = ScriptedModelSession(listOf(tools(tap("a")), done("fresh start")))
+        val loop = AgentLoop(device, session)
+        val settling = CompletableDeferred<Unit>()
+        device.onIdle = {
+            settling.complete(Unit)
+            awaitCancellation()
+        }
+        val job = async { loop.run("tap once") }
+        settling.await()
+        job.cancelAndJoin()
+
+        device.onIdle = {}
+        assertEquals(AgentOutcome.Completed("fresh start"), loop.run("never mind"))
+        assertEquals(listOf("a"), session.received[1].toolResults.map { it.toolUseId })
+    }
+
+    @Test
     fun `cancelling mid-gesture leaves every tool call answered for the next run`() = runTest {
         val session = ScriptedModelSession(listOf(tools(tap("a"), tap("b"), tap("c")), done("fresh start")))
         val loop = AgentLoop(device, session)

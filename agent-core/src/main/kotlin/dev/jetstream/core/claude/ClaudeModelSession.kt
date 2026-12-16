@@ -213,9 +213,12 @@ class ClaudeModelSession(
             val builder = when (provider) {
                 Provider.ANTHROPIC -> AnthropicOkHttpClient.builder().apiKey(apiKey)
                 Provider.OPENROUTER -> openRouter(AnthropicOkHttpClient.builder(), apiKey)
+                Provider.OPENAI -> error("OpenAI models are reached through OpenAiModelSession")
             }
             return builder.build().also { shared = Triple(apiKey, provider, it) }
         }
+
+        internal fun sharedClient(apiKey: String, provider: Provider): AnthropicClient = client(apiKey, provider)
 
         fun create(apiKey: String, config: AgentConfig): ClaudeModelSession = ClaudeModelSession(client(apiKey, config.provider), config)
 

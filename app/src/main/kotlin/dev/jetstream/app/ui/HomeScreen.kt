@@ -106,8 +106,8 @@ fun HomeScreen(
                 } else if (state.transcript.isEmpty() && checklist.ready) {
                     item { Suggestions(onSend) }
                 }
-                items(state.transcript) { Bubble(it) }
-                if (state.plan.isNotEmpty()) item { PlanCard(state.plan) }
+                items(if (state.showText) state.transcript else state.transcript.filter { it.essential }) { Bubble(it) }
+                if (state.showText && state.plan.isNotEmpty()) item { PlanCard(state.plan) }
             }
         }
     }
@@ -180,7 +180,7 @@ private fun Onboarding(
                     onValueChange = { key = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text(if (checklist.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
+                    label = { Text(keyHint(checklist.provider)) },
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.width(8.dp))

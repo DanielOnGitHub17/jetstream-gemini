@@ -3,6 +3,7 @@ package dev.jetstream.core.agent
 import dev.jetstream.core.device.AppMatcher
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.device.SettingsPage
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.safety.SafetyPolicy
@@ -31,6 +32,12 @@ class LocalCommands(
         Command.Back -> press(Key.BACK, "Back.")
         is Command.Open -> open(command.name)
         is Command.Switch -> switch(command)
+        is Command.Direct -> direct(command) ?: command.fallback?.let { switch(Command.Switch(it, command.on)) }
+    }
+
+    private suspend fun direct(command: Command.Direct): String? {
+        val outcome = executor.execute(AgentAction.SetSystem(command.setting, if (command.on) 100 else 0), null)
+        return outcome.message.takeIf { !outcome.isError }
     }
 
     private suspend fun press(key: Key, done: String): String? =
@@ -61,6 +68,9 @@ class LocalCommands(
         data object Back : Command
         data class Open(val name: String) : Command
         data class Switch(val target: Target, val on: Boolean) : Command
+
+        /** A switch the device can be told to flip outright; [fallback] is its settings row, where it has one. */
+        data class Direct(val setting: SystemSetting, val on: Boolean, val fallback: Target? = null) : Command
     }
 
     /** A system switch: what people call it, the settings page it lives on, and what its row may be labelled. */
@@ -74,6 +84,10 @@ class LocalCommands(
     }
 
     companion object {
+        private val DIRECT = mapOf(
+            SystemSetting.DO_NOT_DISTURB to listOf("do not disturb", "dnd", "do not disturb mode"),
+            SystemSetting.FLASHLIGHT to listOf("flashlight", "torch", "flash light"),
+        )
         private const val LOOKS = 8
         private const val LOOK_AGAIN_MS = 200L
 
@@ -101,8 +115,10 @@ class LocalCommands(
             for ((pattern, groups) in SWITCHES) {
                 val match = pattern.matchEntire(text) ?: continue
                 val name = match.groupValues[groups.second].trim()
+                val on = match.groupValues[groups.first] in ON_WORDS
+                DIRECT.entries.firstOrNull { name in it.value }?.let { return Command.Direct(it.key, on) }
                 val target = Target.entries.firstOrNull { name in it.names } ?: continue
-                return Command.Switch(target, match.groupValues[groups.first] in ON_WORDS)
+                return Command.Switch(target, on)
             }
             OPEN.matchEntire(text)?.let { match ->
                 val name = match.groupValues[1].trim()

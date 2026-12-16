@@ -1,9 +1,12 @@
 package dev.jetstream.core.agent
 
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.IntentRequest
+import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.PixelArea
 import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.SetTextResult
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.device.GlobalAction
 import dev.jetstream.core.gesture.Gesture
@@ -74,13 +77,13 @@ internal enum class Need {
     NOTHING_TO_REPEAT,
     ANYTHING, CONTROL, SCREEN, PIXELS,
 
-    /** Not repeated in this version: the user was asked, or the input cannot be checked against the request. */
+    /** Not repeated in this version: the user was asked, or neither the input nor the effect can be checked. */
     NEVER;
 
     companion object {
         fun of(action: AgentAction): Need = when (action) {
             AgentAction.TakeScreenshot, is AgentAction.UpdatePlan, is AgentAction.Finish -> NOTHING_TO_REPEAT
-            is AgentAction.OpenApp, is AgentAction.OpenSettings, is AgentAction.SetTimer, is AgentAction.Wait -> ANYTHING
+            is AgentAction.OpenApp, is AgentAction.OpenSettings, is AgentAction.SetTimer, is AgentAction.SetSystem, is AgentAction.Wait -> ANYTHING
             is AgentAction.SetToggle, is AgentAction.ScrollToText -> CONTROL
             is AgentAction.TapText, is AgentAction.TypeText -> SCREEN
             is AgentAction.PressKey -> when (action.key) {
@@ -89,7 +92,9 @@ internal enum class Need {
             }
             is AgentAction.Tap, is AgentAction.DoubleTap, is AgentAction.LongPress, is AgentAction.Swipe -> PIXELS
             is AgentAction.Drag, is AgentAction.Pinch, is AgentAction.MultiTouch,
-            is AgentAction.SetAlarm, is AgentAction.OpenUrl, is AgentAction.AskUser -> NEVER
+            is AgentAction.SetAlarm, is AgentAction.OpenUrl, is AgentAction.StartIntent, is AgentAction.SetClipboard,
+            // Play and pause are one key, so what it does depends on what is playing.
+            is AgentAction.PressMediaKey, is AgentAction.AskUser -> NEVER
         }
 
         /** Where a bare-coordinates touch lands first. */
@@ -308,4 +313,8 @@ internal class WatchedDevice(private val device: DeviceController, private val p
     override suspend fun setTimer(seconds: Int, label: String) = touching { device.setTimer(seconds, label) }
     override suspend fun setAlarm(hour: Int, minute: Int, label: String) = touching { device.setAlarm(hour, minute, label) }
     override suspend fun openUrl(url: String) = touching { device.openUrl(url) }
+    override suspend fun setSystem(setting: SystemSetting, value: Int) = touching({ it.ok }) { device.setSystem(setting, value) }
+    override suspend fun mediaKey(key: MediaKey) = touching { device.mediaKey(key) }
+    override suspend fun startIntent(request: IntentRequest) = touching { device.startIntent(request) }
+    override suspend fun setClipboard(text: String) = touching { device.setClipboard(text) }
 }

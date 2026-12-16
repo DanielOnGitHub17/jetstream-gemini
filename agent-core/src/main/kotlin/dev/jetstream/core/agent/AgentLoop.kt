@@ -117,14 +117,31 @@ class AgentLoop(
     private var mapper: CoordinateMapper? = null
     private var observeMs = 0L
 
+    /** True while a message that should stop the actions in hand is waiting to be read. */
+    @Volatile
+    private var urgent = false
+
     private fun clock(): Long = System.nanoTime() / 1_000_000
 
-    /** Adds a user message to the running task. [spoken] marks it as heard through the microphone mid-task. */
-    fun inject(text: String, spoken: Boolean = false) {
+    /**
+     * Adds a user message to the running task. [spoken] marks it as heard through the microphone
+     * mid-task. With [interrupt] a reply that is on its way is thrown away and asked for again with
+     * the message; without it the message waits for the next request and nothing in flight is lost.
+     */
+    fun inject(text: String, spoken: Boolean = false, interrupt: Boolean = true) {
         if (text.isBlank()) return
         injected += Said(text.trim(), spoken)
-        arrivals.update { it + 1 }
+        if (interrupt) {
+            urgent = true
+            arrivals.update { it + 1 }
+        }
     }
+
+    fun pause() = setPaused(true)
+
+    fun resume() = setPaused(false)
+
+    val isPaused: Boolean get() = paused.value
 
     /** True from the moment the recognizer hears speech until the final transcript is in. */
     fun userSpeaking(active: Boolean) {
@@ -303,7 +320,7 @@ class AgentLoop(
             hold()
             if (injected.isNotEmpty()) return SPOKE
             val difference = match.mismatch(expected, action, patient)
-            if (speaking.value || paused.value) continue
+            if (paused.value || holdsForSpeech()) continue
             return if (injected.isNotEmpty()) SPOKE else difference
         }
     }
@@ -316,11 +333,13 @@ class AgentLoop(
             " These steps have already taken effect. Do not do one again that sent, " +
             "added or changed something. Look at the screen and finish the request from here, unless the user has asked for something else since."
 
+    private fun holdsForSpeech() = speaking.value && config.speechHoldMs > 0
+
     /** Waits out a pause, and gives a user who has started talking a moment to finish the sentence. */
     private suspend fun hold() {
         while (true) {
             paused.first { !it }
-            if (!speaking.value) return
+            if (!holdsForSpeech()) return
             onEvent(AgentEvent.HeldForSpeech)
             if (withTimeoutOrNull(config.speechHoldMs) { speaking.first { !it } } == null) speaking.value = false
             if (!paused.value) return
@@ -395,26 +414,22 @@ class AgentLoop(
             usedTools = true
             val actStart = clock()
             val results = executeAll(reply.toolCalls)
+            // From here until the next request is accepted, a stop must still leave these answered.
+            owed = results
             val actMs = clock() - actStart
             if (steps >= config.stepCap) {
-                owed = results
                 timed(actMs, 0)
                 return AgentOutcome.StepLimit(steps)
             }
-            finished(reply.toolCalls, results)?.let {
-                owed = results
+            // Something said meanwhile is still waiting to be dealt with, so this is not the end.
+            if (injected.isEmpty()) finished(reply.toolCalls, results)?.let {
                 timed(actMs, 0)
                 learner?.confirmed = true
                 return AgentOutcome.Completed(it)
             }
             device.awaitIdle(config.quietMs, config.settleMs)
             timed(actMs, clock() - actStart - actMs)
-            val observation = try {
-                observe()
-            } catch (e: CancellationException) {
-                owed = results
-                throw e
-            }
+            val observation = observe()
             val last = results.last()
             turn = UserTurn(
                 toolResults = results.dropLast(1) + last.copy(parts = last.parts + observation),
@@ -437,7 +452,7 @@ class AgentLoop(
                 if (index > 0) device.awaitIdle(BETWEEN_TOOLS_QUIET_MS, BETWEEN_TOOLS_MAX_MS)
                 hold()
                 val skip = when {
-                    injected.isNotEmpty() -> SKIPPED_FOR_SPEECH
+                    urgent -> SKIPPED_FOR_SPEECH
                     // The later actions were chosen for a screen the failed one never produced.
                     results.any { it.isError } && call.name !in RUN_AFTER_FAILURE -> SKIPPED_AFTER_FAILURE
                     else -> null
@@ -535,6 +550,7 @@ class AgentLoop(
     }
 
     private fun drainInjected(): List<Part> = buildList {
+        urgent = false
         while (true) {
             val said = injected.poll() ?: break
             learner?.rule("the user said more while it ran")
@@ -549,7 +565,7 @@ class AgentLoop(
         private const val BETWEEN_TOOLS_MAX_MS = 400L
         private val SELF_CONFIRMING = setOf(
             ToolCatalog.OPEN_APP, ToolCatalog.OPEN_SETTINGS, ToolCatalog.SET_TOGGLE, ToolCatalog.SET_TIMER,
-            ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY,
+            ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY, ToolCatalog.SET_SYSTEM, ToolCatalog.MEDIA_KEY, ToolCatalog.SET_CLIPBOARD,
             ToolCatalog.WAIT, ToolCatalog.UPDATE_PLAN,
         )
         private const val MAX_UNHEARD = 5

@@ -91,6 +91,8 @@ object ShortcutRules {
     internal fun saysDuration(request: String, seconds: Int): Boolean =
         numbers(request).any { n -> listOf(1L, 60L, 3600L).any { n * it == seconds.toLong() } }
 
+    internal fun names(request: String, number: Int): Boolean = number.toLong() in numbers(request)
+
     private fun numbers(text: String): Set<Long> = NUMBER.findAll(text).mapNotNull { it.value.toLongOrNull() }.toSet()
 }
 
@@ -183,7 +185,7 @@ internal class ShortcutLearner(
             latest = null
         }
         when (action) {
-            is AgentAction.SetToggle, is AgentAction.SetTimer -> changes++
+            is AgentAction.SetToggle, is AgentAction.SetTimer, is AgentAction.SetSystem -> changes++
             is AgentAction.TypeText -> typed = true
             else -> Unit
         }
@@ -198,7 +200,7 @@ internal class ShortcutLearner(
         is AgentAction.OpenSettings -> true
         is AgentAction.OpenApp -> false
         is AgentAction.PressKey -> action.key == Key.QUICK_SETTINGS || action.key == Key.ENTER
-        is AgentAction.Wait, is AgentAction.SetToggle, is AgentAction.SetTimer, is AgentAction.ScrollToText -> placed
+        is AgentAction.Wait, is AgentAction.SetToggle, is AgentAction.SetTimer, is AgentAction.SetSystem, is AgentAction.ScrollToText -> placed
         else -> true
     }
 
@@ -224,6 +226,9 @@ internal class ShortcutLearner(
         is AgentAction.TypeText -> "it typed text that is not in the request".takeUnless { ShortcutRules.quotes(request, action.text) }
         is AgentAction.SetTimer -> "its timer is not one the request names"
             .takeUnless { ShortcutRules.saysDuration(request, action.seconds) && ShortcutRules.quotes(request, action.label) }
+        // "A bit brighter" was worked out from the level there was.
+        is AgentAction.SetSystem -> "its level is not one the request names"
+            .takeUnless { action.setting.isSwitch || ShortcutRules.names(request, action.value) }
         else -> "it used an action that is not repeated".takeIf { Need.of(action) == Need.NEVER }
     }
 

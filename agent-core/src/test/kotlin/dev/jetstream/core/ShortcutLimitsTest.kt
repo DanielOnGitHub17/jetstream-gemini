@@ -15,10 +15,13 @@ import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.UserTurn
 import dev.jetstream.core.device.AppInfo
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.DirectResult
 import dev.jetstream.core.device.GlobalAction
+import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.PixelArea
 import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.SetTextResult
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
@@ -93,6 +96,13 @@ private class SketchDevice : DeviceController {
         return true
     }
 
+    val system = mutableMapOf<SystemSetting, Int>()
+    override suspend fun setSystem(setting: SystemSetting, value: Int): DirectResult {
+        system[setting] = value
+        return DirectResult(true, "${setting.title} is at $value.")
+    }
+
+    override suspend fun mediaKey(key: MediaKey) = true
     override suspend fun setText(text: String, replace: Boolean) = SetTextResult.OK
     override suspend fun imeEnter() = true
     override suspend fun launchableApps() = listOf(AppInfo("Chat", "com.example.chat"))
@@ -490,5 +500,42 @@ class ShortcutLimitsTest {
         assertEquals(1, run(RiskGate(), allow = false, says("I left the draft alone.")).received.size)
         assertEquals(0, page)
         assertFalse(dark, "nothing after the refused step was done")
+    }
+
+    @Test
+    fun `a direct command is repeated when the request names its value`() = runTest {
+        device.tree = { listOf(row("Library", 20f)) }
+        fun system(setting: String, value: Int) = call("set_system", "setting" to setting, "value" to value)
+        val request = "turn on Do Not Disturb and set the brightness to 30 percent"
+        ask(request, turn(system("do_not_disturb", 100), system("brightness", 30), finish("Both are set.")))
+        assertSaved()
+        device.system.clear()
+        assertEquals(0, ask(request).received.size)
+        assertEquals(mapOf(SystemSetting.DO_NOT_DISTURB to 100, SystemSetting.BRIGHTNESS to 30), device.system.toMap())
+
+        shortcuts.clear()
+        ask("turn the brightness up a bit", turn(system("brightness", 60), finish("It is brighter.")))
+        assertNotSaved("not one the request names")
+        ask("play some music", turn(call("media_key", "key" to "play_pause"), finish("Playing.")))
+        assertNotSaved("not repeated")
+    }
+
+    /** With the hold switched off, talking must not keep the repeat waiting. */
+    @Test
+    fun `without a hold for speech a repeat goes on until there is a message`() = runTest {
+        learnToSend()
+        val loop = loop(Model(emptyList()), AgentConfig(speechHoldMs = 0))
+        device.onTap = { page++; loop.userSpeaking(true) }
+        assertIs<AgentOutcome.Completed>(loop.run("send the report"))
+        assertEquals(2, device.taps.size)
+
+        page = 0
+        device.taps.clear()
+        val model = Model(listOf(says("I left it there.")))
+        val other = loop(model)
+        device.onTap = { page++; other.inject("and open notes", spoken = true, interrupt = false) }
+        other.run("send the report")
+        assertEquals(1, device.taps.size, "even a message that need not interrupt is for the model to read")
+        assertTrue("and open notes" in model.text(1))
     }
 }

@@ -11,7 +11,7 @@ It changes dark theme and Do Not Disturb and puts both back the way it found the
 With --learned it measures learned shortcuts instead: each task runs twice, first with its shortcut
 forgotten so that the model does it, then again so that the saved steps are repeated.
 
-    python scripts/benchmark.py --serial <tablet> --label "learned" --instant false --warm --learned --tasks dnd_on,dnd
+    python scripts/benchmark.py --serial <tablet> --label "learned" --instant false --warm --learned --tasks dnd_on,search
 
 The model, effort, fast mode, screenshot size and shortcut setting stay set in the app afterwards.
 Without --learned, learned shortcuts are switched off so that every run measures the model.
@@ -73,8 +73,6 @@ TASKS = {
     "dnd": dict(
         say="turn on Do Not Disturb, then turn it off again",
         before=lambda d: d.shell("cmd notification set_dnd off"),
-        # It ends as it began, so the run also has to be caught with Do Not Disturb on.
-        during=lambda d: d.zen() != "0",
         check=lambda d: d.zen() == "0",
     ),
     "dnd_on": dict(
@@ -94,6 +92,8 @@ TASKS = {
 
 
 DEFAULT_TASKS = "dark,search,dnd,timer"
+# "dnd" ends as it began, so a repeat that did nothing would look right.
+LEARNED_TASKS = "dark,search,dnd_on,timer"
 
 
 def run(device, name, timeout, extras="", warm=False):
@@ -111,13 +111,8 @@ def run(device, name, timeout, extras="", warm=False):
     device.shell(f"am broadcast -n {RECEIVER} -a {ACTION} --es say '{task['say']}' --ez fresh true{extras}")
     deadline = time.time() + timeout
     log = ""
-    caught = "during" not in task
     while time.time() < deadline:
-        pause = time.time() + 2
-        while not caught and time.time() < pause:
-            caught = task["during"](device)
-            time.sleep(0.2)
-        time.sleep(max(0, pause - time.time()))
+        time.sleep(2)
         log = device.log()
         if "task ended" in log or "task failed" in log:
             break
@@ -136,7 +131,7 @@ def run(device, name, timeout, extras="", warm=False):
     result["cost"] = float(cost.group(2)) if cost and cost.group(2) else (0.005 if cost else None)
     if result.get("requests") == 0:
         result["cost"] = 0.0
-    result["ok"] = result["outcome"] == "completed" and caught and bool(task["check"](device))
+    result["ok"] = result["outcome"] == "completed" and bool(task["check"](device))
     result["shortcut"] = re.findall(r"shortcut: (.*)", log)
     task.get("after", lambda d: None)(device)
     return result
@@ -146,10 +141,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument("--label", default="run")
-    parser.add_argument("--tasks", default=DEFAULT_TASKS, help="any of " + ", ".join(TASKS))
+    parser.add_argument("--tasks", help="any of " + ", ".join(TASKS))
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=150)
-    parser.add_argument("--model", help="one of the Claude models the app offers")
+    parser.add_argument("--provider", choices=["anthropic", "openai", "openrouter"], help="whose key and models to use")
+    parser.add_argument("--model", help="one of the models the app offers for that provider")
     parser.add_argument("--effort", choices=["low", "medium", "high"])
     parser.add_argument("--fast", choices=["true", "false"], help="fast mode, on the models that have it")
     parser.add_argument("--long-edge", type=int, help="screenshot long edge in pixels")
@@ -158,9 +154,12 @@ def main():
     parser.add_argument("--learned", action="store_true", help="run each task twice: by the model, then from its learned shortcut")
     parser.add_argument("--think", choices=["true", "false"], help="false turns thinking off where the model allows it")
     args = parser.parse_args()
+    tasks = (args.tasks or (LEARNED_TASKS if args.learned else DEFAULT_TASKS)).split(",")
+    if args.learned and "dnd" in tasks:
+        parser.error("dnd ends as it began, so a repeat cannot be checked; use dnd_on")
     extras = "".join(
         f" {flag} {value}"
-        for flag, value in (("--es model", args.model), ("--es effort", args.effort), ("--ez fast", args.fast),
+        for flag, value in (("--es provider", args.provider), ("--es model", args.model), ("--es effort", args.effort), ("--ez fast", args.fast),
                             ("--ei long_edge", args.long_edge), ("--ez think", args.think), ("--ez instant", args.instant))
         if value is not None
     ) + f" --ez shortcuts {'true' if args.learned else 'false'}"
@@ -169,7 +168,7 @@ def main():
     night, zen = device.night(), device.zen()
     results = []
     try:
-        for name in args.tasks.split(","):
+        for name in tasks:
             for attempt in ["first", "repeat"] * args.repeat if args.learned else [""] * args.repeat:
                 if attempt == "first":
                     device.shell(f"am broadcast -n {RECEIVER} -a {ACTION} --es forget '{TASKS[name]['say']}'")
