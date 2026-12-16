@@ -69,6 +69,27 @@ class AttentionTest {
     }
 
     @Test
+    fun `whoever would act is told before the judge answers, and only about idle sentences that go to the judge`() = runTest {
+        val judge = Judge("show me the battery page" to SpeechKind.REQUEST, "did you feed the dog" to SpeechKind.IGNORE, "skip that" to SpeechKind.CORRECTION, takesMs = 500)
+        val told = mutableListOf<Pair<String, Long>>()
+        val attention = Attention({ Triage(judge) }, { listOf("Clock") }, { currentTime }, judging = { told += it to currentTime })
+
+        assertEquals(Hearing.Start("show me the battery page"), attention.hear("show me the battery page", Moment.Idle))
+        assertEquals(Hearing.Ignore, attention.hear("did you feed the dog", Moment.Idle))
+        // Told at the moment the judge is asked, not when it answers half a second later.
+        assertEquals(listOf("show me the battery page" to 0L, "did you feed the dog" to 500L), told)
+
+        attention.hear("turn on dark mode", Moment.Idle)
+        attention.hear("Hey JetStream, what's the weather", Moment.Idle)
+        attention.hear("skip that", working)
+        assertEquals(2, told.size)
+
+        val unsorted = mutableListOf<String>()
+        Attention({ null }, clock = { currentTime }, judging = { unsorted += it }).hear("show me the battery page", Moment.Idle)
+        assertEquals(emptyList(), unsorted)
+    }
+
+    @Test
     fun `opening something that is not an app is left to the judge`() = runTest {
         assertEquals(Hearing.Ignore, attention(Judge("open the door" to SpeechKind.IGNORE), apps = listOf("Clock")).hear("open the door", Moment.Idle))
     }

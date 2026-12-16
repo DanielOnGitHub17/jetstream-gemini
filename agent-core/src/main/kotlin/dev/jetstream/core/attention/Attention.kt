@@ -71,6 +71,8 @@ class Attention(
     private val sorter: () -> Triage?,
     private val appNames: suspend () -> List<String> = { emptyList() },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Called when an idle sentence goes to the sorter, so that whoever would act on it can get ready meanwhile. */
+    private val judging: (String) -> Unit = {},
 ) {
     private class Past(val request: String, val reply: String, val at: Long)
 
@@ -150,6 +152,7 @@ class Attention(
         if (Triage.local(said) != null && !justAsked()) return Hearing.Ignore
         val clear = addressed || isPlainCommand(said)
         if (clear) return if (voice() == VoiceMatch.DIFFERENT) Hearing.Offer(said) else Hearing.Start(said)
+        if (sorter() != null) judging(said)
         val kind = sort()
         return when {
             kind == SpeechKind.REQUEST -> if (voice() == VoiceMatch.DIFFERENT) Hearing.Offer(said) else Hearing.Start(said)

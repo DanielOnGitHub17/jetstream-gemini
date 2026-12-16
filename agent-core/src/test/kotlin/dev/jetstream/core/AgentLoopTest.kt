@@ -153,6 +153,58 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `a request sent ahead touches nothing until it is run, and is then not sent twice`() = runTest {
+        val session = ScriptedModelSession(listOf(tools(tap("a")), done("All set.")))
+        val loop = AgentLoop(device, session)
+        loop.prepare("tap once", this)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, session.received.size)
+        assertEquals(0, device.gestures.size)
+
+        assertEquals(AgentOutcome.Completed("All set."), loop.run("tap once"))
+        assertEquals(1, device.gestures.size)
+        assertEquals(2, session.received.size)
+        assertEquals("tap once", session.received[0].texts().first())
+        assertFalse(loop.spoiled)
+    }
+
+    @Test
+    fun `a request sent ahead and thrown away in time leaves the conversation as it was`() = runTest {
+        val session = object : ModelSession {
+            val received = mutableListOf<UserTurn>()
+            var hang = true
+            override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
+                if (hang) awaitCancellation()
+                received += turn
+                return done("ok")
+            }
+        }
+        val loop = AgentLoop(device, session)
+        loop.prepare("did you feed the dog", this)
+        testScheduler.advanceUntilIdle()
+        loop.discardPrepared()
+        testScheduler.advanceUntilIdle()
+        assertFalse(loop.spoiled)
+        assertEquals(0, device.gestures.size)
+
+        session.hang = false
+        assertEquals(AgentOutcome.Completed("ok"), loop.run("open the clock"))
+        assertEquals(listOf("open the clock"), session.received.single().texts().take(1))
+    }
+
+    @Test
+    fun `a reply thrown away after it arrived marks the conversation as spoiled, and a different request does not use it`() = runTest {
+        val session = ScriptedModelSession(listOf(tools(tap("a")), done("for the second")))
+        val loop = AgentLoop(device, session)
+        loop.prepare("first words", this)
+        testScheduler.advanceUntilIdle()
+        assertEquals(AgentOutcome.Completed("for the second"), loop.run("second words"))
+        assertTrue(loop.spoiled)
+        assertEquals(0, device.gestures.size)
+        assertEquals("second words", session.received.last().texts().first())
+    }
+
+    @Test
     fun `cancelling while the model is thinking keeps owed results and drops the request`() = runTest {
         val session = object : ModelSession {
             val received = mutableListOf<UserTurn>()

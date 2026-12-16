@@ -42,6 +42,13 @@ class OpenAiModelSession(
 
     private var history: List<Any> = emptyList()
 
+    override fun mark(): Any = history
+
+    @Suppress("UNCHECKED_CAST")
+    override fun rewind(mark: Any) {
+        history = mark as List<Any>
+    }
+
     override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
         val input = history + items(turn)
         val request = Request.Builder().url(url)

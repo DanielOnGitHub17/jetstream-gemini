@@ -91,6 +91,8 @@ data class AppSettings(
     /** Lets an agent on a PC, connected by USB, use the device through JetStream's tools. */
     /** OpenAI only: faster replies at a higher price. */
     val priorityTier: Boolean = false,
+    /** Asks the model about an idle sentence while the judge is still deciding whether it was a request. */
+    val startWhileJudging: Boolean = true,
     val pcBridge: Boolean = false,
     val pcBridgeToken: String = "",
     val speechSorting: SpeechSorting = SpeechSorting.SMALL_MODEL,
@@ -176,6 +178,7 @@ class SettingsStore(context: Context) {
             .putBoolean("showText", s.showText)
             .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
             .putBoolean("pcBridge", s.pcBridge)
+            .putBoolean("startWhileJudging", s.startWhileJudging)
             .putBoolean("priorityTier", s.priorityTier)
             .putString("pcBridgeToken", s.pcBridgeToken)
             .putString("speechSorting", s.speechSorting.name)
@@ -210,6 +213,7 @@ class SettingsStore(context: Context) {
             showText = prefs.getBoolean("showText", d.showText),
             onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
             pcBridge = prefs.getBoolean("pcBridge", d.pcBridge),
+            startWhileJudging = prefs.getBoolean("startWhileJudging", d.startWhileJudging),
             priorityTier = prefs.getBoolean("priorityTier", d.priorityTier),
             pcBridgeToken = prefs.getString("pcBridgeToken", d.pcBridgeToken)!!,
             speechSorting = runCatching { SpeechSorting.valueOf(prefs.getString("speechSorting", d.speechSorting.name)!!) }.getOrDefault(d.speechSorting),

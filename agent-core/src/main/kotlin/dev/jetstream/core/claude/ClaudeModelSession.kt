@@ -64,6 +64,13 @@ class ClaudeModelSession(
 
     private var history: List<BetaMessageParam> = emptyList()
 
+    override fun mark(): Any = history
+
+    @Suppress("UNCHECKED_CAST")
+    override fun rewind(mark: Any) {
+        history = mark as List<BetaMessageParam>
+    }
+
     @Volatile
     private var firstByteAt = 0L
 

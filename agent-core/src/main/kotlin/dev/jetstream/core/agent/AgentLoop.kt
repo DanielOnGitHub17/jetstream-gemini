@@ -13,6 +13,8 @@ import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.tools.ToolInputParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -104,6 +106,55 @@ class AgentLoop(
 
     /** True when the run before this one was cancelled, which is how a stop reaches the loop. */
     private var stopped = false
+
+    private class Ahead(val turn: UserTurn, val reply: ModelTurn, val seen: Seen?, val mark: Any?)
+    private class Prepared(val request: String, val first: Deferred<Ahead?>)
+
+    private var prepared: Prepared? = null
+    private var lastSeen: Seen? = null
+
+    /** True once a reply was thrown away after the model had given it and could not be taken back: the conversation then holds a request nobody made. */
+    var spoiled = false
+        private set
+
+    /**
+     * Sends the first request of a task that may be about to start, while something else decides
+     * whether it should. Nothing is done on the device: the reply waits for [run] with the same
+     * request, or is thrown away by [discardPrepared].
+     */
+    fun prepare(request: String, scope: CoroutineScope) {
+        if (running.isLocked || prepared?.request == request) return
+        discardPrepared()
+        prepared = Prepared(
+            request,
+            scope.async {
+                val unrepeatable = ShortcutRules.unrepeatable(request)
+                // A saved run needs no model, so there is nothing to send ahead.
+                if (shortcuts != null && unrepeatable == null && shortcuts.find(request, device.currentPackage(), config.strictApprovals) != null) return@async null
+                val turn = UserTurn(owed.map(::withoutImages), told(request).map { Part.Text(it) } + observe())
+                val seen = lastSeen
+                val mark = session.mark()
+                try {
+                    Ahead(turn, session.send(turn) {}, seen, mark)
+                } catch (e: ModelException) {
+                    null
+                }
+            },
+        )
+    }
+
+    /** Null when nothing had been sent ahead, else whether it was thrown away before the model had replied. */
+    fun discardPrepared(): Boolean? {
+        val ahead = prepared ?: return null
+        prepared = null
+        val replied = if (ahead.first.isCompleted && !ahead.first.isCancelled) ahead.first.getCompleted() else null
+        // The reply is taken back out of the conversation where the session can do that.
+        if (replied != null) replied.mark?.let(session::rewind) ?: run { spoiled = true }
+        ahead.first.cancel()
+        return replied == null
+    }
+
+    private fun told(request: String) = listOfNotNull(STOPPED_NOTE.takeIf { stopped }) + unheard + request
 
     /** The request whose shortcut was just saved or used, for as long as the next message may be a complaint about it. */
     private var justUsed: String? = null
@@ -202,6 +253,7 @@ class AgentLoop(
             stopped = true
             throw e
         } finally {
+            discardPrepared()
             learner = null
             runJob = null
             paused.value = false
@@ -231,10 +283,13 @@ class AgentLoop(
                 if (afterUnfinished) l.rule("the run before it did not finish")
             }
         } else null
-        val told = listOfNotNull(STOPPED_NOTE.takeIf { stopped }) + unheard + request
+        val ahead = prepared?.takeIf { it.request == request && repeated == null }?.first?.await()
+        discardUnused(ahead)
+        ahead?.seen?.let { seen -> following { it.looked(seen) } }
+        val told = told(request)
         stopped = false
         usedTools = false
-        val outcome = loop(UserTurn(owed.map(::withoutImages), told.map { Part.Text(it) } + observe()))
+        val outcome = loop(ahead?.turn ?: UserTurn(owed.map(::withoutImages), told.map { Part.Text(it) } + observe()), ahead?.reply)
         if (outcome is AgentOutcome.Completed) learner?.let { learn(request, it, outcome.text) }
         if (halfDone != null && halfDone.stopped == null) {
             if (usedTools || outcome !is AgentOutcome.Completed) drop(request, "the steps were not enough") else justUsed = request
@@ -371,20 +426,30 @@ class AgentLoop(
         }
     }
 
-    private suspend fun loop(first: UserTurn): AgentOutcome {
+    /** Drops whatever was sent ahead for another request, or for this one when it turned out not to be needed. */
+    private fun discardUnused(used: Ahead?) {
+        if (used != null) prepared = null else discardPrepared()
+    }
+
+    /** [ahead] is the reply to [first] when it was already sent by [prepare]. */
+    private suspend fun loop(first: UserTurn, ahead: ModelTurn? = null): AgentOutcome {
         var turn = first
+        var early = ahead
         var steps = 0
         var round = 0
         while (true) {
             owed = turn.toolResults
-            hold()
-            turn = turn.copy(parts = turn.parts + drainInjected())
-            onEvent(AgentEvent.Thinking(steps + 1))
-            val reply = try {
-                sendUnlessInterrupted(turn)
-            } catch (e: ModelException) {
-                return AgentOutcome.Failed(e.userMessage)
+            val reply = early ?: run {
+                hold()
+                turn = turn.copy(parts = turn.parts + drainInjected())
+                onEvent(AgentEvent.Thinking(steps + 1))
+                try {
+                    sendUnlessInterrupted(turn)
+                } catch (e: ModelException) {
+                    return AgentOutcome.Failed(e.userMessage)
+                }
             }
+            early = null
             if (reply == null) {
                 onEvent(AgentEvent.ReplyDiscarded)
                 continue
@@ -549,7 +614,9 @@ class AgentLoop(
             (pkg?.let { ", foreground app $it" } ?: "") + ". Element centres are in screenshot pixels."
         val elements = device.uiTree()
         onEvent(AgentEvent.Observed(shot.imageSize, shot.displaySize, elements.size, pkg))
-        following { it.looked(Seen(pkg, elements, shot)) }
+        val seen = Seen(pkg, elements, shot)
+        lastSeen = seen
+        following { it.looked(seen) }
         return listOf(
             Part.Image(shot.jpeg),
             Part.Text(header + "\n" + ElementFormatter.format(elements, current, config.maxElements)),

@@ -58,6 +58,12 @@ class ModelException(val kind: ModelErrorKind, val userMessage: String, cause: T
 interface ModelSession {
     /** @throws ModelException when the request fails. */
     suspend fun send(turn: UserTurn, onText: (String) -> Unit = {}): ModelTurn
+
+    /** The conversation as it stands, for [rewind]; null from a session that cannot go back. */
+    fun mark(): Any? = null
+
+    /** Puts the conversation back to what it was at [mark], as if nothing since had been sent. */
+    fun rewind(mark: Any) {}
 }
 
 /** The session for whichever provider [config] names. */

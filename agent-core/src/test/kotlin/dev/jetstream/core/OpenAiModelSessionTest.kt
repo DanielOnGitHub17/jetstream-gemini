@@ -128,4 +128,20 @@ class OpenAiModelSessionTest {
         assertEquals(ToolCatalog.all.size, body["tools"].size())
         assertEquals(false, body["stream"].asBoolean())
     }
+
+    @Test
+    fun `a reply that is rewound leaves no trace in the next request`() = runBlocking {
+        repeat(3) { server.enqueue(stream(textReply)) }
+        val session = session()
+        session.send(UserTurn(parts = listOf(Part.Text("first"))))
+        val mark = session.mark()
+        session.send(UserTurn(parts = listOf(Part.Text("did you feed the dog"))))
+        session.rewind(mark)
+        session.send(UserTurn(parts = listOf(Part.Text("second"))))
+
+        repeat(2) { server.takeRequest() }
+        val sent = server.takeRequest().body.readUtf8()
+        assertTrue("first" in sent && "second" in sent)
+        assertTrue("did you feed the dog" !in sent)
+    }
 }
