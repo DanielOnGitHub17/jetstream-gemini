@@ -74,6 +74,8 @@ data class AppSettings(
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
     val confirmRisky: Boolean = true,
+    /** Stop before a send, post or call when the request may have been misheard. */
+    val checkUnsureSends: Boolean = false,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     /** Off by default: only deleting stops for a yes. On adds sending, posting and paying. */
     val strictApprovals: Boolean = false,
@@ -132,10 +134,13 @@ data class AppSettings(
 
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
 
-    fun riskGate(): RiskGate? = when {
-        !confirmRisky -> null
-        strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
-        else -> RiskGate(RiskGate.parse(riskyTerms))
+    fun riskGate(unsure: () -> Boolean = { false }): RiskGate? {
+        val sending = if (checkUnsureSends) RiskGate.SENDING_TERMS else emptyList()
+        return when {
+            !confirmRisky -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
+            strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
+            else -> RiskGate(RiskGate.parse(riskyTerms), sending, unsure)
+        }
     }
 }
 
@@ -168,6 +173,7 @@ class SettingsStore(context: Context) {
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
             .putBoolean("confirmRisky", s.confirmRisky)
+            .putBoolean("checkUnsureSends", s.checkUnsureSends)
             .putBoolean("thinking", s.thinking)
             .putBoolean("instantCommands", s.instantCommands)
             .putBoolean("learnedShortcuts", s.learnedShortcuts)
@@ -207,6 +213,7 @@ class SettingsStore(context: Context) {
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
             confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
+            checkUnsureSends = prefs.getBoolean("checkUnsureSends", d.checkUnsureSends),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
             strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),
             handsFree = prefs.getBoolean(HANDS_FREE, d.handsFree),
