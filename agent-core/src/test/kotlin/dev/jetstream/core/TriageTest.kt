@@ -174,7 +174,7 @@ class TriageTest {
         val kinds = (1..5).map { judge.judge("x", state).kind }
         assertEquals(listOf(SpeechKind.IGNORE, SpeechKind.UNSURE, SpeechKind.UNSURE, SpeechKind.NEW_GOAL, SpeechKind.NEW_GOAL), kinds)
         val sent = ObjectMapper().readTree(server.takeRequest().body.readUtf8())
-        assertEquals(8, sent["questions"]["kind"]["criteria"].size())
+        assertEquals(10, sent["questions"]["kind"]["criteria"].size())
         assertEquals("choice", sent["questions"]["kind"]["type"].asText())
         server.shutdown()
     }

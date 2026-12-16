@@ -195,9 +195,11 @@ class Attention(
         val stranger = voice() == VoiceMatch.DIFFERENT
         return when (verdict.kind) {
             SpeechKind.STOP -> Hearing.Stop
-            SpeechKind.PAUSE -> Hearing.Pause
+            SpeechKind.PAUSE, SpeechKind.OBJECTION -> Hearing.Pause
+            SpeechKind.QUIET -> Hearing.Quiet
             SpeechKind.IGNORE -> if (addressed && !stranger) Hearing.Add(said, sure = false) else Hearing.Ignore
-            SpeechKind.UNSURE -> if (stranger) Hearing.Ignore else Hearing.Add(said, sure = false)
+            // With no verdict, words that sound like a protest pause the task: a needless pause costs a "go on".
+            SpeechKind.UNSURE -> if (stranger) Hearing.Ignore else if (soundsAlarmed(said)) Hearing.Pause else Hearing.Add(said, sure = false)
             else -> if (stranger) Hearing.Offer(said) else when (verdict.kind) {
                 SpeechKind.RESUME -> Hearing.Resume
                 SpeechKind.CORRECTION -> Hearing.Correct(said)
@@ -337,6 +339,14 @@ class Attention(
         private fun plain(said: String) = Triage.words(said).removePrefix("okay ").removePrefix("ok ").removePrefix("just ").removeSuffix(" please")
 
         fun isQuiet(said: String): Boolean = plain(said) in QUIET
+
+        private val ALARMED_START = setOf("no", "nah", "nope", "wait", "hold", "hang", "stop", "hey", "whoa", "don't")
+
+        /** A hint and never proof: opens like a protest, or is one word said three times or more. */
+        fun soundsAlarmed(said: String): Boolean {
+            val words = plain(said).split(' ').filter { it.isNotEmpty() }
+            return words.firstOrNull() in ALARMED_START || words.groupingBy { it }.eachCount().any { it.value >= 3 }
+        }
 
         /** "No", "no no no", "no don't": only when it is the whole utterance. "Not that one" says what is wanted, so it goes on as a correction. */
         fun isObjection(said: String): Boolean {

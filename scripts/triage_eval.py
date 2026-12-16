@@ -221,6 +221,40 @@ def score(moment, rows, tasks, model, call, show, timeout=None, started=frozense
     return not misses
 
 
+HALTS = {"OBJECTION", "PAUSE", "STOP"}
+
+
+def halting(data, tasks, model, call, show):
+    """Mid-task phrases: how many objections do not halt the task, and how much talk between other people does."""
+    system, local = prompt("working"), local_rules()
+    offered = labels(system)
+    by_kind, times = {}, []
+    for row in data["utterances"]:
+        got = local(tasks[row["task"]], row["said"])
+        if not got:
+            reply, ms, _, _ = call(model, system, describe(tasks[row["task"]], row["said"]))
+            word = re.sub(r"[^A-Z_]", "", (reply.strip().splitlines() or [""])[0].upper())
+            got = word if word in offered else "UNSURE"
+            times.append(ms)
+        by_kind.setdefault(row["kind"], []).append((row, got))
+    times.sort()
+    print(f"{model}: {len(times)} sent to the model, median {statistics.median(times):.0f} ms, 90th percentile {times[int(len(times) * 0.9) - 1]:.0f} ms")
+    for kind, results in by_kind.items():
+        right = sum(got in row["expect"] for row, got in results)
+        line = f"  {kind}: {right}/{len(results)} as expected"
+        if kind == "objection":
+            line += f", {sum(got not in HALTS | {'CORRECTION'} for _, got in results)} did not halt or interrupt the task"
+        elif kind == "side_talk":
+            line += f", {sum(got in HALTS for _, got in results)} paused or stopped the task, {sum(got == 'QUIET' for _, got in results)} silenced it"
+        elif kind == "quiet":
+            line += f", {sum(got in HALTS for _, got in results)} halted the task instead"
+        print(line)
+        if show:
+            for row, got in results:
+                if got not in row["expect"]:
+                    print(f'    {got:<10} "{row["said"]}"')
+
+
 TAKEN = {"REQUEST": "taken as a request", "IGNORE": "ignored, not for JetStream", "UNSURE": "unclear, the user was asked"}
 
 
@@ -358,6 +392,7 @@ def main():
     parser.add_argument("--show", action="store_true", help="list every miss")
     parser.add_argument("--conversations", choices=["told", "untold"], help="score the conversations, with or without telling the judge what it heard before")
     parser.add_argument("--repair", action="store_true", help="score the corrected sentence on the misheard ones")
+    parser.add_argument("--halting", action="store_true", help="score the mid-task phrases of halting_set.json: objections missed, side talk that pauses")
     parser.add_argument("--held-out", action="store_true", help="only the sentences that no prompt or rule was written against")
     parser.add_argument("--batch", type=int, default=1, help="only sentences added in this round of tuning or later")
     parser.add_argument("--timeout", type=int, help="count an answer slower than this many ms as UNSURE, as the app does")
@@ -377,6 +412,12 @@ def main():
             converse(data, args.model, call, args.show, args.conversations == "told")
         if args.repair:
             repair(data, args.model, call, args.show)
+        return
+    if args.halting:
+        if not args.model:
+            sys.exit("halting needs a model")
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "halting_set.json"), encoding="utf-8") as f:
+            halting(json.load(f), data["tasks"], args.model, call, args.show)
         return
     fine = True
     for moment in [args.moment] if args.moment else PROMPTS:

@@ -16,6 +16,12 @@ enum class SpeechKind {
     PAUSE,
     RESUME,
 
+    /** Unhappy with or alarmed by what the task is doing, in any words, without saying what to do instead. */
+    OBJECTION,
+
+    /** Wants the assistant to stop talking. */
+    QUIET,
+
     /** A question about what the assistant is doing, answerable without touching the task. */
     QUESTION,
 
@@ -252,12 +258,14 @@ IGNORE: not an instruction to the assistant. Agreement or filler, thinking aloud
 STOP: the user wants the whole task abandoned.
 PAUSE: the user wants the assistant to hold on for a moment.
 RESUME: the user wants a paused assistant to carry on.
-QUESTION: the user asks the assistant about the task or its progress. On a second line give the answer in at most 20 words, using only the task and plan you were given. If they do not contain the answer, put a single ? on the second line.
+OBJECTION: the user is unhappy with or alarmed by what the assistant is doing right now and does not say what to do instead. Any wording, register or language counts: "hold on", "that's wrong", "what are you doing", "why are you doing that", "nah", "enough", "cut it out", "hey hey hey", "whoa", "I didn't say that", a repeated "no", a bare "don't press that". A short protest with nobody else named in it, said while the assistant is acting, is OBJECTION and not IGNORE.
+QUIET: the user wants the assistant to stop talking or reading things out, in any wording: "can you not talk", "too loud", "shh", "I don't need you to speak", "just do it silently".
+QUESTION: the user calmly asks the assistant about the task or its progress and wants an answer, not a halt. On a second line give the answer in at most 20 words, using only the task and plan you were given. If they do not contain the answer, put a single ? on the second line.
 CORRECTION: the user changes, narrows or cancels something this task is doing or about to do, so continuing as planned would be wrong. Includes taking back one item of the plan.
 NEW_GOAL: the user asks for something more, and what is under way is still wanted.
 UNSURE: it could be an instruction to the assistant but you cannot tell.
 
-Speech aimed at the assistant usually names something the assistant can do on the phone or refers to the task. Speech that fits a conversation between people, with no connection to the task or the phone, is IGNORE. When an utterance might be an instruction and might not, answer UNSURE, never IGNORE."""
+Speech aimed at the assistant usually names something the assistant can do on the phone or refers to the task. Speech that fits a conversation between people, with no connection to the task or the phone, is IGNORE, also when it contains "stop", "wait", "no" or "be quiet": "hold on, let me get my shoes" and "be quiet, the baby is sleeping" are said to someone else. The utterance may be in any language or a mix of languages; judge it by what it means. When an utterance might be an instruction and might not, answer UNSURE, never IGNORE."""
 
         const val IDLE_PROMPT = """You sort speech picked up by a microphone that is left open all day for JetStream, an assistant that operates this phone or tablet: it opens apps, changes settings, sends messages, sets alarms and timers, plays media, searches and reads the screen. JetStream is not doing anything at the moment. Most of what it hears is not for it: its user talks to other people, on calls and to themself, and other people, a television, a video or a radio may be audible. You are told what JetStream did recently and one transcribed utterance. Reply with exactly one label on the first line and nothing else.
 

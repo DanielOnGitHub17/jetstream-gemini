@@ -49,8 +49,8 @@ class TriageSetTest {
         for (row in rows.filter { SpeechKind.IGNORE in it.expect }) {
             when (val hearing = attention(row, null).hear(Utterance(row.said)) { row.moment }) {
                 Hearing.Ignore, is Hearing.Offer, is Hearing.Add -> Unit
-                // A bare "no" pauses the task, and words heard while a question waits go to whoever asked, marked as doubtful.
-                Hearing.Pause -> check(Attention.isObjection(row.said))
+                // A bare "no" or a phrase that opens like a protest pauses the task when no judge can say otherwise, and words heard while a question waits go to whoever asked, marked as doubtful.
+                Hearing.Pause -> check(Attention.isObjection(row.said) || Attention.soundsAlarmed(row.said))
                 is Hearing.Answer -> check(!hearing.sure)
                 else -> throw AssertionError("\"${row.said}\" while ${row.moment::class.simpleName}: $hearing")
             }
@@ -69,12 +69,17 @@ class TriageSetTest {
                     else -> Hearing.Ignore
                 }
                 SpeechKind.STOP -> Hearing.Stop
-                SpeechKind.PAUSE -> Hearing.Pause
+                SpeechKind.PAUSE, SpeechKind.OBJECTION -> Hearing.Pause
+                SpeechKind.QUIET -> Hearing.Quiet
                 SpeechKind.RESUME -> Hearing.Resume
                 SpeechKind.CORRECTION -> Hearing.Correct(row.said)
                 SpeechKind.REQUEST -> Hearing.Start(CalledByName.find(row.said)?.rest ?: row.said)
                 SpeechKind.ANSWER -> Hearing.Answer(row.said)
-                SpeechKind.UNSURE -> if (row.moment is Moment.Working) Hearing.Add(row.said, sure = false) else Hearing.Offer(row.said)
+                SpeechKind.UNSURE -> when {
+                    row.moment !is Moment.Working -> Hearing.Offer(row.said)
+                    Attention.soundsAlarmed(row.said) -> Hearing.Pause
+                    else -> Hearing.Add(row.said, sure = false)
+                }
                 SpeechKind.QUESTION, SpeechKind.NEW_GOAL -> Hearing.Add(row.said, sure = true)
             }
             assertEquals(wanted, hearing, "\"${row.said}\" while ${row.moment::class.simpleName}")
