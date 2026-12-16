@@ -86,8 +86,8 @@ class OverlayController(
     }
 
     private val plan = TextView(service).apply {
-        setTextColor(0xFFCBD5E1.toInt())
-        textSize = 14f
+        setTextColor(0xFFE2E8F0.toInt())
+        textSize = 16f
         setLineSpacing(dp(3).toFloat(), 1f)
         background = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()

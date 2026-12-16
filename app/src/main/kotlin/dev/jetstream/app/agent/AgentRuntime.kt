@@ -222,7 +222,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             Heard.STOPPED -> stop()
             Heard.PAUSED -> Unit
             Heard.RESUMED -> setStatus("Going on")
-            Heard.DELIVERED -> setStatus("Heard you")
+            Heard.DELIVERED -> setStatus("Heard: \"$said\"")
         }
     }
 
