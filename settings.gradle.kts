@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "jetstream"
-include(":agent-core")
+include(":agent-core", ":app")

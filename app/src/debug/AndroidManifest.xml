@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: lets `adb shell am broadcast` start the key-free device self-test. -->
+        <receiver
+            android:name=".debug.SelfTestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.jetstream.app.SELF_TEST" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

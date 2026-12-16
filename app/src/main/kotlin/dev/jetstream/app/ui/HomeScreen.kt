@@ -1,0 +1,300 @@
+package dev.jetstream.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.jetstream.app.agent.Line
+import dev.jetstream.app.agent.Phase
+import dev.jetstream.app.agent.RuntimeState
+import dev.jetstream.app.agent.Speaker
+
+data class Checklist(val serviceOn: Boolean, val micGranted: Boolean, val hasKey: Boolean) {
+    val ready: Boolean get() = serviceOn && hasKey
+}
+
+@Composable
+fun HomeScreen(
+    state: RuntimeState,
+    checklist: Checklist,
+    onEnableService: () -> Unit,
+    onGrantMic: () -> Unit,
+    onSaveKey: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onMic: () -> Unit,
+    onNewConversation: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { CommandBar(state, checklist, onSend, onStop, onMic) },
+    ) { padding ->
+        val listState = rememberLazyListState()
+        LaunchedEffect(state.transcript.size, state.transcript.lastOrNull()?.text?.length) {
+            if (state.transcript.isNotEmpty()) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
+        }
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { Header(onNewConversation, onOpenSettings) }
+                if (!checklist.serviceOn || !checklist.micGranted || !checklist.hasKey) {
+                    item { Onboarding(checklist, onEnableService, onGrantMic, onSaveKey) }
+                }
+                if (state.transcript.isEmpty() && checklist.ready) item { Suggestions(onSend) }
+                items(state.transcript) { Bubble(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(onNewConversation: () -> Unit, onOpenSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("JetStream", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Talk to your device and watch it work.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onNewConversation) { Text("New chat") }
+        TextButton(onClick = onOpenSettings) { Text("Settings") }
+    }
+}
+
+@Composable
+private fun Onboarding(
+    checklist: Checklist,
+    onEnableService: () -> Unit,
+    onGrantMic: () -> Unit,
+    onSaveKey: (String) -> Unit,
+) {
+    Card {
+        Text("Get set up", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Step(
+            done = checklist.serviceOn,
+            title = "Turn on the JetStream accessibility service",
+            detail = "This is what lets JetStream see the screen and touch it. In the list that opens, choose JetStream and switch it on.",
+            action = "Open accessibility settings",
+            onAction = onEnableService,
+        )
+        Step(
+            done = checklist.micGranted,
+            title = "Allow the microphone",
+            detail = "Only needed for voice. Typed commands work without it.",
+            action = "Allow microphone",
+            onAction = onGrantMic,
+        )
+        var key by rememberSaveable { mutableStateOf("") }
+        Step(
+            done = checklist.hasKey,
+            title = "Add your Anthropic API key",
+            detail = "Stored encrypted on this device and sent only to api.anthropic.com.",
+            action = null,
+            onAction = {},
+        )
+        if (!checklist.hasKey) {
+            Row(Modifier.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("sk-ant-…") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { onSaveKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(done: Boolean, title: String, detail: String, action: String?, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Box(
+            Modifier.size(24.dp).background(
+                if (done) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
+                CircleShape,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (done) "✓" else "", color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (!done) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (action != null) {
+                    Spacer(Modifier.height(6.dp))
+                    FilledTonalButton(onClick = onAction) { Text(action) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Suggestions(onSend: (String) -> Unit) {
+    Card {
+        Text("Try saying", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        listOf(
+            "Open Settings and turn on dark theme",
+            "Set a timer for ten minutes",
+            "Open the browser and search for the weather tomorrow",
+        ).forEach { suggestion ->
+            TextButton(onClick = { onSend(suggestion) }, contentPadding = PaddingValues(0.dp)) { Text("“$suggestion”") }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(line: Line) {
+    val scheme = MaterialTheme.colorScheme
+    val (background, foreground, alignment) = when (line.speaker) {
+        Speaker.USER -> Triple(scheme.primaryContainer, scheme.onPrimaryContainer, Alignment.CenterEnd)
+        Speaker.ASSISTANT -> Triple(scheme.surfaceContainerHigh, scheme.onSurface, Alignment.CenterStart)
+        Speaker.SYSTEM -> Triple(Color.Transparent, scheme.onSurfaceVariant, Alignment.Center)
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = alignment) {
+        Surface(color = background, contentColor = foreground, shape = RoundedCornerShape(18.dp)) {
+            Text(
+                line.text,
+                modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                style = if (line.speaker == Speaker.SYSTEM) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CommandBar(
+    state: RuntimeState,
+    checklist: Checklist,
+    onSend: (String) -> Unit,
+    onStop: () -> Unit,
+    onMic: () -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val send = {
+        if (text.isNotBlank()) {
+            onSend(text)
+            text = ""
+        }
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (state.status.isNotBlank()) {
+                Text(
+                    state.status,
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.phase == Phase.LISTENING) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            when {
+                                state.phase == Phase.ASKING -> "Type your answer"
+                                state.busy -> "Redirect it mid-task"
+                                else -> "Tell JetStream what to do"
+                            }
+                        )
+                    },
+                    maxLines = 3,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    shape = RoundedCornerShape(24.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = onMic, enabled = checklist.micGranted) {
+                    Text(if (state.phase == Phase.LISTENING) "Listening" else "Mic")
+                }
+                Spacer(Modifier.width(8.dp))
+                if (state.busy) {
+                    Button(
+                        onClick = onStop,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+                    ) { Text("STOP", fontWeight = FontWeight.Bold) }
+                } else {
+                    Button(onClick = send, enabled = text.isNotBlank()) { Text("Send") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Card(content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().background(
+            Brush.linearGradient(listOf(scheme.primary.copy(alpha = 0.35f), scheme.tertiary.copy(alpha = 0.2f))),
+            RoundedCornerShape(21.dp),
+        ).padding(1.dp),
+    ) {
+        Column(Modifier.padding(18.dp)) { content() }
+    }
+}

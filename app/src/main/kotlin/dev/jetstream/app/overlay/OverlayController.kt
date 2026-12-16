@@ -1,0 +1,196 @@
+package dev.jetstream.app.overlay
+
+import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import dev.jetstream.app.R
+import dev.jetstream.core.gesture.Gesture
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/**
+ * The floating pill (mic, status line, STOP) and the full-screen touch-ripple layer. Both are
+ * accessibility overlays, so they need no extra permission and disappear with the service.
+ */
+class OverlayController(
+    private val service: AccessibilityService,
+    private val onMic: () -> Unit,
+    private val onStop: () -> Unit,
+) {
+    private val windowManager = service.getSystemService(WindowManager::class.java)
+    private val density = service.resources.displayMetrics.density
+    private fun dp(value: Int) = (value * density).toInt()
+
+    private val ripple = RippleView(service)
+    private val status = TextView(service).apply {
+        setTextColor(0xFFE2E8F0.toInt())
+        textSize = 14f
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        maxWidth = dp(260)
+        minWidth = dp(96)
+        setPadding(dp(12), 0, dp(12), 0)
+        text = IDLE_TEXT
+    }
+    private val mic = ImageButton(service).apply {
+        setImageResource(R.drawable.ic_mic)
+        contentDescription = "Talk to JetStream"
+        background = circle(MIC_IDLE)
+        setOnClickListener { onMic() }
+    }
+    private val stop = TextView(service).apply {
+        text = "STOP"
+        contentDescription = "Stop JetStream"
+        setTextColor(0xFFFFFFFF.toInt())
+        textSize = 18f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            cornerRadius = dp(28).toFloat()
+            setColor(0xFFDC2626.toInt())
+        }
+        setPadding(dp(22), 0, dp(22), 0)
+        visibility = View.GONE
+        setOnClickListener { onStop() }
+    }
+    private val pill = LinearLayout(service).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = dp(36).toFloat()
+            setColor(0xF20B1220.toInt())
+            setStroke(dp(1), 0xFF334155.toInt())
+        }
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        elevation = dp(6).toFloat()
+        addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
+    }
+
+    private val pillParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        PILL_FLAGS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = dp(16)
+        y = dp(96)
+    }
+
+    private val rippleParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+
+    private var attached = false
+
+    fun attach() {
+        if (attached) return
+        installDrag()
+        windowManager.addView(ripple, rippleParams)
+        windowManager.addView(pill, pillParams)
+        attached = true
+    }
+
+    fun detach() {
+        if (!attached) return
+        windowManager.removeView(pill)
+        windowManager.removeView(ripple)
+        attached = false
+    }
+
+    fun render(text: String, busy: Boolean, listening: Boolean) {
+        status.text = text.ifBlank { IDLE_TEXT }
+        stop.visibility = if (busy) View.VISIBLE else View.GONE
+        mic.background = circle(if (listening) MIC_LISTENING else MIC_IDLE)
+    }
+
+    fun showTouches(gesture: Gesture) = ripple.show(gesture)
+
+    /** While the agent's finger is down the pill must not swallow the touch. */
+    fun setPassThrough(enabled: Boolean) {
+        if (!attached) return
+        pillParams.flags = if (enabled) PILL_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else PILL_FLAGS
+        windowManager.updateViewLayout(pill, pillParams)
+    }
+
+    /** Hides the pill for the duration of [capture] so the model never sees or taps its own controls. */
+    suspend fun <T> hiddenDuring(capture: suspend () -> T): T {
+        if (!attached) return capture()
+        pill.alpha = 0f
+        delay(HIDE_SETTLE_MS)
+        try {
+            return capture()
+        } finally {
+            pill.alpha = 1f
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun installDrag() {
+        val slop = ViewConfiguration.get(service).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+        status.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = pillParams.x
+                    startY = pillParams.y
+                    dragging = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (dragging || abs(dx) > slop || abs(dy) > slop) {
+                        dragging = true
+                        pillParams.x = (startX + dx).toInt().coerceAtLeast(0)
+                        pillParams.y = (startY + dy).toInt().coerceAtLeast(0)
+                        windowManager.updateViewLayout(pill, pillParams)
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun circle(color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
+    private companion object {
+        const val IDLE_TEXT = "Tap the mic and ask"
+        const val MIC_IDLE = 0xFF2563EB.toInt()
+        const val MIC_LISTENING = 0xFF16A34A.toInt()
+        const val HIDE_SETTLE_MS = 80L
+        const val PILL_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+    }
+}

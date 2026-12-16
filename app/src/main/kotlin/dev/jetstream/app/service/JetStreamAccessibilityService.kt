@@ -1,0 +1,146 @@
+package dev.jetstream.app.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import dev.jetstream.app.JetStreamApp
+import dev.jetstream.app.overlay.OverlayController
+import dev.jetstream.core.device.AppInfo
+import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.GlobalAction
+import dev.jetstream.core.device.Screenshot
+import dev.jetstream.core.device.SetTextResult
+import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.gesture.Gesture
+import dev.jetstream.core.screen.Size
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+
+class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
+    private val gestures = GestureDispatcher(this)
+    private val tree = UiTreeReader(this)
+    private val capture = ScreenCapture(this)
+    private var lastVolumeDown = 0L
+    private var apps: List<AppInfo> = emptyList()
+    private var appsLoadedAt = 0L
+
+    lateinit var overlay: OverlayController
+        private set
+
+    override fun onServiceConnected() {
+        val runtime = (application as JetStreamApp).runtime
+        overlay = OverlayController(this, onMic = runtime::micPressed, onStop = runtime::stop)
+        overlay.attach()
+        instance.value = this
+        Log.i(TAG, "accessibility service connected")
+    }
+
+    override fun onDestroy() {
+        instance.value = null
+        (application as JetStreamApp).runtime.stop()
+        if (::overlay.isInitialized) overlay.detach()
+        super.onDestroy()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    /** Volume-down twice in quick succession is the hardware stop. The key still changes the volume. */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastVolumeDown < DOUBLE_PRESS_MS) (application as JetStreamApp).runtime.stop()
+            lastVolumeDown = now
+        }
+        return false
+    }
+
+    override suspend fun displaySize(): Size {
+        val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        return Size(bounds.width(), bounds.height())
+    }
+
+    override suspend fun screenshot(target: Size, jpegQuality: Int): Screenshot = withContext(Dispatchers.Main) {
+        overlay.hiddenDuring { capture.capture(target, jpegQuality) }
+    }
+
+    override suspend fun uiTree(): List<UiElement> = withContext(Dispatchers.Default) { tree.read() }
+
+    override suspend fun dispatch(gesture: Gesture): Boolean = withContext(Dispatchers.Main) {
+        overlay.showTouches(gesture)
+        overlay.setPassThrough(true)
+        try {
+            gestures.dispatch(gesture)
+        } finally {
+            overlay.setPassThrough(false)
+        }
+    }
+
+    override suspend fun setText(text: String, replace: Boolean): SetTextResult = withContext(Dispatchers.Default) {
+        val node = tree.focusedInput() ?: return@withContext SetTextResult.NO_FOCUSED_FIELD
+        if (node.isPassword) return@withContext SetTextResult.PASSWORD_FIELD
+        if (!node.isEditable) return@withContext SetTextResult.NO_FOCUSED_FIELD
+        val existing = if (replace || node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        val arguments = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text)
+        }
+        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) SetTextResult.OK else SetTextResult.FAILED
+    }
+
+    override suspend fun imeEnter(): Boolean = withContext(Dispatchers.Default) {
+        tree.focusedInput()?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) ?: false
+    }
+
+    override suspend fun globalAction(action: GlobalAction): Boolean = performGlobalAction(
+        when (action) {
+            GlobalAction.BACK -> GLOBAL_ACTION_BACK
+            GlobalAction.HOME -> GLOBAL_ACTION_HOME
+            GlobalAction.RECENTS -> GLOBAL_ACTION_RECENTS
+            GlobalAction.NOTIFICATIONS -> GLOBAL_ACTION_NOTIFICATIONS
+            GlobalAction.QUICK_SETTINGS -> GLOBAL_ACTION_QUICK_SETTINGS
+        }
+    )
+
+    override suspend fun launchableApps(): List<AppInfo> = withContext(Dispatchers.Default) {
+        val now = SystemClock.uptimeMillis()
+        if (apps.isEmpty() || now - appsLoadedAt > APP_CACHE_MS) {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            apps = packageManager.queryIntentActivities(launcher, 0)
+                .map { AppInfo(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
+                .distinct()
+            appsLoadedAt = now
+        }
+        apps
+    }
+
+    override suspend fun openApp(packageName: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        return try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "could not launch $packageName", e)
+            false
+        }
+    }
+
+    override suspend fun currentPackage(): String? = withContext(Dispatchers.Default) { tree.foregroundPackage() }
+
+    companion object {
+        const val TAG = "JetStream"
+        private const val DOUBLE_PRESS_MS = 500L
+        private const val APP_CACHE_MS = 60_000L
+
+        private val instance = MutableStateFlow<JetStreamAccessibilityService?>(null)
+        val connected: StateFlow<JetStreamAccessibilityService?> get() = instance
+    }
+}

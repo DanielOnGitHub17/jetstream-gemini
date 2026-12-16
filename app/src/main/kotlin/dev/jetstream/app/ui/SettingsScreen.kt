@@ -1,0 +1,205 @@
+package dev.jetstream.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.jetstream.app.settings.AppSettings
+import dev.jetstream.core.agent.AgentConfig
+import dev.jetstream.core.agent.Effort
+import dev.jetstream.core.safety.SafetyPolicy
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    hasKey: Boolean,
+    onChange: ((AppSettings) -> AppSettings) -> Unit,
+    onSaveKey: (String?) -> Unit,
+    onBack: () -> Unit,
+    onSelfTest: (() -> Unit)?,
+) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onBack) { Text("‹ Back") }
+                    Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
+
+                Card {
+                    Title("Model")
+                    AgentConfig.MODELS.forEach { model ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.model == model,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(model = model) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.model == model, onClick = null, modifier = Modifier.padding(10.dp))
+                            Text(model, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Title("Effort")
+                    Hint("Low answers fastest. Raise it if tasks need more careful reasoning.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Effort.entries.forEach { effort ->
+                            FilterChip(
+                                selected = settings.effort == effort,
+                                onClick = { onChange { it.copy(effort = effort) } },
+                                label = { Text(effort.name.lowercase().replaceFirstChar(Char::uppercase)) },
+                            )
+                        }
+                    }
+                    Toggle(
+                        "Fast mode",
+                        "Quicker output at a higher price, on ${AgentConfig.FAST_MODE_MODELS.joinToString(" and ")} only.",
+                        settings.fastMode,
+                    ) { on -> onChange { it.copy(fastMode = on) } }
+                }
+
+                Card {
+                    Title("Agent")
+                    Labelled("Screenshot long edge", "${settings.screenshotLongEdge} px")
+                    Slider(
+                        value = settings.screenshotLongEdge.toFloat(),
+                        onValueChange = { v -> onChange { it.copy(screenshotLongEdge = (v / 28f).roundToInt() * 28) } },
+                        valueRange = 644f..2576f,
+                    )
+                    Hint("Larger screenshots read small text better but cost more and respond slower.")
+                    Labelled("Step cap per task", "${settings.stepCap}")
+                    Slider(
+                        value = settings.stepCap.toFloat(),
+                        onValueChange = { v -> onChange { it.copy(stepCap = v.roundToInt()) } },
+                        valueRange = 5f..100f,
+                    )
+                }
+
+                Card {
+                    Title("Voice")
+                    Toggle("Speak replies", "Read answers and questions aloud.", settings.speakReplies) { on ->
+                        onChange { it.copy(speakReplies = on) }
+                    }
+                    Toggle(
+                        "Hands-free",
+                        "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
+                        settings.handsFree,
+                    ) { on -> onChange { it.copy(handsFree = on) } }
+                }
+
+                Card {
+                    Title("Blocked apps")
+                    Hint("JetStream never looks at or acts inside apps whose package name matches one of these patterns. One per line; * matches anything.")
+                    OutlinedTextField(
+                        value = settings.blockedApps,
+                        onValueChange = { v -> onChange { it.copy(blockedApps = v) } },
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                    TextButton(onClick = { onChange { it.copy(blockedApps = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n")) } }) {
+                        Text("Restore defaults")
+                    }
+                }
+
+                Card {
+                    Title("Anthropic API key")
+                    Hint(if (hasKey) "A key is saved, encrypted with the Android Keystore." else "No key saved.")
+                    var key by rememberSaveable { mutableStateOf("") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = key,
+                            onValueChange = { key = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text(if (hasKey) "Replace key" else "sk-ant-…") },
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { onSaveKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save") }
+                    }
+                    if (hasKey) TextButton(onClick = { onSaveKey(null) }) { Text("Remove key") }
+                }
+
+                if (onSelfTest != null) {
+                    Card {
+                        Title("Debug")
+                        Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, tap, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
+                        FilledTonalButton(onClick = onSelfTest) { Text("Run device self-test") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Title(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(4.dp))
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun Labelled(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text(label, Modifier.weight(1f))
+        Text(value, color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
