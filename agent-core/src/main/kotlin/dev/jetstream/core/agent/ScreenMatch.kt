@@ -90,7 +90,7 @@ internal enum class Need {
             is AgentAction.Drag, is AgentAction.Pinch, is AgentAction.MultiTouch,
             is AgentAction.SetAlarm, is AgentAction.OpenUrl, is AgentAction.StartIntent, is AgentAction.SetClipboard,
             // Play and pause are one key, so what it does depends on what is playing.
-            is AgentAction.PressMediaKey, is AgentAction.AskUser -> NEVER
+            is AgentAction.PressMediaKey, is AgentAction.AskUser, is AgentAction.Scroll -> NEVER
         }
 
         /** Where a bare-coordinates touch lands first. */

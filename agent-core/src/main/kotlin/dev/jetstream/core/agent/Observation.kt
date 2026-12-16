@@ -6,6 +6,7 @@ import dev.jetstream.core.screen.CoordinateMapper
 
 object ElementFormatter {
     private const val MAX_TEXT = 80
+    private const val MAX_SCROLL_AREAS = 4
 
     /**
      * A compact, numbered list of the elements worth acting on, with centres in screenshot pixels.
@@ -21,9 +22,21 @@ object ElementFormatter {
             .take(max)
             .sortedWith(compareBy<UiElement> { it.bounds.top }.thenBy { it.bounds.left })
             .map { line(it, mapper) }
-            .toList()
+            .toList() + scrollAreas(elements, mapper)
         if (lines.isEmpty()) return "<screen_elements>\n(none reported; rely on the screenshot)\n</screen_elements>"
         return lines.joinToString("\n", prefix = "<screen_elements>\n", postfix = "\n</screen_elements>")
+    }
+
+    /** One line per part of the screen that scrolls, so a scroll can be aimed at a pane and not at the middle of the display. */
+    private fun scrollAreas(elements: List<UiElement>, mapper: CoordinateMapper): List<String> {
+        val areas = ScrollTargets.areas(elements).take(MAX_SCROLL_AREAS).sortedBy { it.bounds.left }
+        if (areas.isEmpty()) return emptyList()
+        return areas.map { area ->
+            val (left, top) = mapper.toImage(Point(area.bounds.left, area.bounds.top))
+            val (right, bottom) = mapper.toImage(Point(area.bounds.right, area.bounds.bottom))
+            val holds = ScrollTargets.holds(elements, area).joinToString(", ") { "\"" + it.replace("\"", "'") + "\"" }
+            "scrolls: x $left-$right, y $top-$bottom" + if (holds.isEmpty()) "" else ", holds $holds"
+        }
     }
 
     private fun line(e: UiElement, mapper: CoordinateMapper): String {
