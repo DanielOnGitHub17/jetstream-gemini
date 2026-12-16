@@ -186,20 +186,26 @@ internal object ClaudeContent {
             .build()
     }
 
-    /** Tool results first, then free content, as the API requires within one user message. */
+    /**
+     * Tool results first, then free content, as the API requires within one user message. A failed
+     * result may only hold text, so a screenshot attached to one is sent as free content instead.
+     */
     fun blocks(turn: UserTurn): List<BetaContentBlockParam> = buildList {
+        val displaced = ArrayList<Part>()
         turn.toolResults.forEach { result ->
+            val kept = if (result.isError) result.parts.filterIsInstance<Part.Text>() else result.parts
+            if (result.isError) displaced += result.parts.filterIsInstance<Part.Image>()
             add(
                 BetaContentBlockParam.ofToolResult(
                     BetaToolResultBlockParam.builder()
                         .toolUseId(result.toolUseId)
                         .isError(result.isError)
-                        .contentOfBlocks(result.parts.map(::resultBlock))
+                        .contentOfBlocks(kept.map(::resultBlock))
                         .build()
                 )
             )
         }
-        turn.parts.forEach { part ->
+        (displaced + turn.parts).forEach { part ->
             add(
                 when (part) {
                     is Part.Text -> BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(part.text).build())

@@ -7,6 +7,7 @@ import android.util.Log
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
+import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.core.agent.ElementFormatter
 import dev.jetstream.core.screen.CoordinateMapper
@@ -31,10 +32,16 @@ import java.io.IOException
  * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
  * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
+ * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
+ * the file and selects the Claude engine. The key is never logged.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
+        if (intent.getBooleanExtra("import_key", false)) {
+            importKey(context)
+            return
+        }
         intent.getStringExtra("speak")?.let { utterance ->
             runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong())
             return
@@ -97,8 +104,29 @@ class SelfTestReceiver : BroadcastReceiver() {
         else -> value
     }
 
+    private fun importKey(context: Context) {
+        val file = File(context.getExternalFilesDir(null), KEY_FILE)
+        val key = try {
+            file.readText().trim()
+        } catch (e: IOException) {
+            Log.w(TAG, "no key file to import")
+            return
+        } finally {
+            file.delete()
+        }
+        if (key.isEmpty()) {
+            Log.w(TAG, "the key file was empty")
+            return
+        }
+        val settings = (context.applicationContext as JetStreamApp).settings
+        settings.setApiKey(key)
+        settings.update { it.copy(engine = Engine.CLAUDE) }
+        Log.i(TAG, "API key imported, Claude engine selected")
+    }
+
     private companion object {
         const val TAG = "JetStream"
         const val SCRIPT_FILE = "selftest-script.json"
+        const val KEY_FILE = "api-key.txt"
     }
 }

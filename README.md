@@ -12,7 +12,7 @@ JetStream is an open-source voice and screen agent for Android, powered by Claud
 | --- | --- | --- |
 | ![Quick Settings with the pill showing the sentence it heard and the plan under it](docs/media/plan-demo-heard.png) | ![The JetStream transcript showing the simulated voice, the skipped item and the finished plan](docs/media/plan-demo-transcript.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
 
-> **Status: early.** Device control, the scripted demos, talking mid-task and the safety gates work on emulators; the live loop with Claude has not been run end to end yet. See [What has been tested](#what-has-been-tested) before you rely on anything here.
+> **Status: early.** Device control, the scripted demos, talking mid-task and the safety gates work on emulators. Claude has driven it for real on an emulator, three short tasks so far, and never on a physical device or by actual voice. See [What has been tested](#what-has-been-tested) before you rely on anything here.
 
 ## 60-second quickstart
 
@@ -145,6 +145,17 @@ The Claude client is tested against **a local replay of the streaming format, no
 - the minified release APK on the tablet: self-test, both demos and the invalid-key request all work;
 - the Quick Settings tile starting the recognizer, and text-to-speech reporting that it started and finished an utterance. The emulator had no audio, so nothing was heard or understood.
 
+**Run with Claude** (`claude-fable-5-2`, low effort) on the tablet emulator, in one conversation, requests sent as if typed:
+
+- "turn on dark theme", then seven seconds in a sentence played through the speech path: "Actually, leave dark theme off. Turn on Do Not Disturb instead." Claude had opened Quick Settings; its next reply was discarded and re-sent with the sentence, and it turned on Do Not Disturb and left dark theme off. Both were confirmed from the system afterwards.
+- "turn on dark theme" with no interruption: done through Settings in four actions, confirmed afterwards.
+- The same request again: no action, and the reply "Dark theme is already on, so I've left it as it is." It had just done this in the same conversation, so this is weak evidence of checking the screen.
+- The usage and cost line appeared after each task. The app's estimate for all of it, including the failed first attempt, was about $0.35.
+
+The very first attempt failed on its second request: the API does not accept a screenshot inside a tool result that is marked as failed. That is fixed and covered by a test. [The log](docs/verification/pixel-tablet-live-claude.log) keeps the failure.
+
+<img src="docs/verification/pixel-tablet-live-claude.png" width="640" alt="The JetStream transcript after the three live tasks, with Claude's replies and the usage lines">
+
 Logs and screenshots from those runs are in [docs/verification](docs/verification).
 
 | Pixel Tablet profile, mid-pinch | Pixel 8 profile, mid-swipe |
@@ -153,16 +164,16 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 **Not tested yet:**
 
-- **The live loop with a real API key.** No task has been completed end to end by Claude, and no request has been accepted by the live API. Expect a first-request fix, then prompt and timing tuning.
+- **The live loop beyond three short tasks.** Everything Claude has done here is listed above: one setting at a time, in stock Settings, on one emulator. Longer tasks, other apps, the plan checklist with several goals, and the higher effort levels are untried. Expect prompt and timing tuning.
 - **Voice, for real.** Nobody has spoken to it and nothing has been heard from it. That includes keeping the microphone open during a task: the handling of what is heard is tested, the hearing is not. The single long recognition session used on Android 13 and later has never run on a device.
-- **Claude's side of plans and interruptions.** Whether Claude keeps a sensible checklist, checks state first, and reads a mid-task remark the way the prompt asks is untested; only the scripted stand-in has done it.
+- **Most of Claude's side of plans and interruptions.** One spoken redirection worked. Whether Claude keeps a sensible checklist for several goals, ignores talk not meant for it, or handles a remark that lands mid-batch is untested; only the scripted stand-in has done those.
 - **Physical devices**, including the Pixel Tablet and Galaxy S24 this is aimed at. Samsung's One UI in particular may behave differently, and the scripted demo is written for stock Android Settings in English.
-- The usage and cost line in the transcript on a device (it needs a real reply), hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
+- Hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
 - The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 
 ## Limitations
 
-- **The live Claude loop is untested end to end.** See above.
+- **The live Claude loop has had only a first, short outing.** See above.
 - Screenshots need Android 11+ (`minSdk 30`), and Android rate-limits them, so each step takes at least around a second on top of model time.
 - Apps that mark windows as secure (many banking and DRM video screens) come back black.
 - The agent hides its pill while taking a screenshot, so the pill flickers during a task. The accessibility screenshot API cannot leave one window out, so there is no clean fix yet.
