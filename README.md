@@ -173,7 +173,7 @@ The last three are plans, not code: nothing has been started. [docs/roadmap.md](
 ./gradlew assembleRelease   # the minified APK, debug-signed
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs all three on every pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md). CI runs the first two on every pull request, and all three on `main`.
 
 ## License
 
