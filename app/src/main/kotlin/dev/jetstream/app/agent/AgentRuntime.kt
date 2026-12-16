@@ -18,6 +18,7 @@ import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.agent.Pricing
+import dev.jetstream.core.agent.SpokenCommand
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
@@ -204,8 +205,13 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             agent?.userSpeaking(false)
             return
         }
-        if (agent == null || task?.isActive != true || question != null || confirmation != null) {
-            submit(said)
+        val answering = question != null || confirmation != null
+        if (agent == null || task?.isActive != true || answering) {
+            // With nothing running, stop, wait and go on are not requests to start something.
+            when {
+                answering || SpokenCommand.of(said) == null -> submit(said)
+                SpokenCommand.of(said) == SpokenCommand.STOP -> stop()
+            }
             agent?.userSpeaking(false)
             return
         }
