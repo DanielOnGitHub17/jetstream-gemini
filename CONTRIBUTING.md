@@ -36,10 +36,11 @@ adb logcat -s JetStream
 
 Look for `SELFTEST RESULT PASS`. Run it on an emulator or a spare device: it opens Settings and performs touches there.
 
-Two more debug hooks on the same receiver:
+More debug hooks on the same receiver:
 
 - `--ez custom true` runs your own list of tool calls from `selftest-script.json` in the app's external files directory (`/sdcard/Android/data/dev.jetstream.app/files/`). The file is a JSON array such as `[{"name": "tap", "input": {"x": 500, "y": 72}}]`; coordinates are in screenshot pixels.
-- `--es say "open settings"` sends a request to the real model, as if you had typed it. It needs a saved API key.
+- `--es say "open settings"` sends a request to the selected engine, as if you had typed it. With the Claude engine it needs a saved API key.
+- `--ez demo true` runs the scripted demo (`DemoModelSession` in `agent-core`), whichever engine is selected.
 
 Debug builds also keep the most recent screenshot the model was sent at `last-screenshot.jpg` in that directory, which is the quickest way to see what the model sees.
 

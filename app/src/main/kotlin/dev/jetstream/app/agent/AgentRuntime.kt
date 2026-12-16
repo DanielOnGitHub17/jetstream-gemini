@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.app.settings.AppSettings
+import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SettingsStore
 import dev.jetstream.app.voice.VoiceInput
 import dev.jetstream.app.voice.VoiceOutput
@@ -14,6 +15,7 @@ import dev.jetstream.core.agent.AgentLoop
 import dev.jetstream.core.agent.AgentOutcome
 import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.claude.ClaudeModelSession
+import dev.jetstream.core.demo.DemoModelSession
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
@@ -93,16 +95,36 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             fail("Turn on the JetStream accessibility service first.")
             return
         }
+        val current = settings.settings.value
+        if (current.engine == Engine.DEMO) {
+            start(demoLoop(device, current), message)
+            return
+        }
         val key = settings.apiKey()
         if (key == null) {
             fail("Add your Anthropic API key in JetStream first.")
             return
         }
-        val current = settings.settings.value
         val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
             ?: newLoop(device, ClaudeModelSession.create(key, current.agentConfig()), current)
         start(agent, message)
     }
+
+    /** Runs the scripted demo whatever engine is selected. Returns false when it could not start. */
+    fun runDemo(): Boolean {
+        val device = JetStreamAccessibilityService.connected.value
+        if (device == null) {
+            fail("Turn on the JetStream accessibility service first.")
+            return false
+        }
+        if (task?.isActive == true) return false
+        append(Speaker.USER, DemoModelSession.REQUEST)
+        start(demoLoop(device, settings.settings.value), DemoModelSession.REQUEST)
+        return true
+    }
+
+    private fun demoLoop(device: DeviceController, current: AppSettings) =
+        AgentLoop(device, DemoModelSession(), current.agentConfig(), current.safetyPolicy(), ::askUser, ::handle)
 
     /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
     fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
@@ -204,7 +226,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             is AgentEvent.ToolStarted ->
                 mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
             is AgentEvent.ToolFinished ->
-                if (event.outcome.isError) Log.i(TAG, "${event.call.name} -> ${event.outcome.message}")
+                Log.i(TAG, "${event.call.name} -> ${if (event.outcome.isError) "error: " else ""}${event.outcome.message}")
             is AgentEvent.Observed -> Unit
         }
     }

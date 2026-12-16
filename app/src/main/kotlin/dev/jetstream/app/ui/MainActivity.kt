@@ -23,6 +23,7 @@ import dev.jetstream.app.BuildConfig
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.service.JetStreamAccessibilityService
+import dev.jetstream.app.settings.Engine
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     HomeScreen(
                         state = state,
-                        checklist = Checklist(serviceOn = service != null, micGranted = micGranted, hasKey = hasKey),
+                        checklist = Checklist(serviceOn = service != null, micGranted = micGranted, hasKey = hasKey, demo = settings.engine == Engine.DEMO),
                         onEnableService = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onGrantMic = { requestMic.launch(Manifest.permission.RECORD_AUDIO) },
                         onSaveKey = app.settings::setApiKey,
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
                         onMic = app.runtime::micPressed,
                         onNewConversation = app.runtime::newConversation,
                         onOpenSettings = { showSettings = true },
+                        onDemoMode = { on -> app.settings.update { it.copy(engine = if (on) Engine.DEMO else Engine.CLAUDE) } },
+                        onRunDemo = { app.runtime.runDemo() },
                     )
                 }
             }
