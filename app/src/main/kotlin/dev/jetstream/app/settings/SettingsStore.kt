@@ -90,6 +90,8 @@ data class AppSettings(
     val showText: Boolean = false,
     /** Off sends speech to the device's default recognizer, for a device whose on-device one hears nothing. */
     val onDeviceSpeech: Boolean = true,
+    /** Speech is turned into text by OpenAI and not on the device. Needs an OpenAI key. */
+    val openAiSpeech: Boolean = false,
     /** A language tag for the recognizer, such as "en-NG". Empty means the device's own language. */
     val speechLanguage: String = "",
     /** Have the small model work out misheard names and words. It is told the installed apps and the names on screen. */
@@ -168,6 +170,7 @@ class SettingsStore(context: Context) {
             "Speak replies" to (before.speakReplies to s.speakReplies), "Hands-free" to (before.handsFree to s.handsFree),
             "Keep listening" to (before.keepListening to s.keepListening), "Voice engine" to (before.voiceEngine to s.voiceEngine),
             "On-device speech" to (before.onDeviceSpeech to s.onDeviceSpeech),
+            "Speech recognition by OpenAI" to (before.openAiSpeech to s.openAiSpeech),
         ).filter { it.second.first != it.second.second }.forEach { (name, change) -> Log.i("JetStream", "settings: $name ${change.first} -> ${change.second}") }
         keyPresent.value = secrets.contains(slot(s.provider))
         prefs.edit()
@@ -195,6 +198,7 @@ class SettingsStore(context: Context) {
             .putBoolean(SPEAK_REPLIES, s.speakReplies)
             .putBoolean("showText", s.showText)
             .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
+            .putBoolean("openAiSpeech", s.openAiSpeech)
             .putString("speechLanguage", s.speechLanguage)
             .putBoolean("pcBridge", s.pcBridge)
             .putBoolean("startWhileJudging", s.startWhileJudging)
@@ -233,6 +237,7 @@ class SettingsStore(context: Context) {
             speakReplies = prefs.getBoolean(SPEAK_REPLIES, d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
             onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
+            openAiSpeech = prefs.getBoolean("openAiSpeech", d.openAiSpeech),
             speechLanguage = prefs.getString("speechLanguage", d.speechLanguage) ?: d.speechLanguage,
             pcBridge = prefs.getBoolean("pcBridge", d.pcBridge),
             startWhileJudging = prefs.getBoolean("startWhileJudging", d.startWhileJudging),

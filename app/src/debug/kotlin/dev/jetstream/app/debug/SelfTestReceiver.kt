@@ -142,6 +142,18 @@ class SelfTestReceiver : BroadcastReceiver() {
             (context.applicationContext as JetStreamApp).settings.update { it.copy(pcBridge = on) }
             return
         }
+        if (intent.hasExtra("openai_speech")) {
+            val on = intent.getBooleanExtra("openai_speech", false)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(openAiSpeech = on) }
+            return
+        }
+        intent.getStringExtra("hear_wav")?.let { name ->
+            val wav = java.io.File(context.getExternalFilesDir(null), name).readBytes()
+            val pcm = ShortArray((wav.size - 44) / 2)
+            java.nio.ByteBuffer.wrap(wav, 44, pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+            runtime.hearRecording(pcm)
+            return
+        }
         if (intent.hasExtra("on_device_speech")) {
             val on = intent.getBooleanExtra("on_device_speech", true)
             (context.applicationContext as JetStreamApp).settings.update { it.copy(onDeviceSpeech = on) }
