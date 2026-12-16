@@ -96,6 +96,9 @@ class AgentLoop(
     /** True once the model has asked for an action in this run. */
     private var usedTools = false
 
+    /** True when the run before this one did not complete, so that the next may only do what was left. */
+    private var unfinished = false
+
     /** What was repeated without the model. Kept until a request that tells it so has been answered. */
     private val unheard = ArrayList<String>()
 
@@ -172,7 +175,9 @@ class AgentLoop(
             speaking.value = false
             paused.value = false
             runJob = currentCoroutineContext()[Job]
-            return runOrRepeat(request)
+            val afterUnfinished = unfinished
+            unfinished = true
+            return runOrRepeat(request, afterUnfinished).also { unfinished = it !is AgentOutcome.Completed }
         } finally {
             learner = null
             runJob = null
@@ -181,7 +186,7 @@ class AgentLoop(
         }
     }
 
-    private suspend fun runOrRepeat(request: String): AgentOutcome {
+    private suspend fun runOrRepeat(request: String, afterUnfinished: Boolean): AgentOutcome {
         justUsed?.let { if (ShortcutRules.isComplaint(request)) drop(it, "the user said it was not right") }
         justUsed = null
         val match = ScreenMatch(device, policy, config.jpegQuality, request)
@@ -198,7 +203,10 @@ class AgentLoop(
         val halfDone = repeated?.takeIf { it.done.isNotEmpty() }
         halfDone?.let { tellModel(handOver(request, it)) }
         learner = if (shortcuts != null && halfDone == null) {
-            ShortcutLearner(request, app, config.strictApprovals, policy, match).also { l -> unrepeatable?.let(l::rule) }
+            ShortcutLearner(request, app, config.strictApprovals, policy, match).also { l ->
+                unrepeatable?.let(l::rule)
+                if (afterUnfinished) l.rule("the run before it did not finish")
+            }
         } else null
         val told = unheard + request
         usedTools = false

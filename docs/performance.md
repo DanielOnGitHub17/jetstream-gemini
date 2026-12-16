@@ -181,14 +181,16 @@ saved only when all of these hold:
 - Every touch had an effect that JetStream can see: the element list changed, or the picture around the finger did. A touch without one may have flipped a switch whose state cannot be read.
 - No touch only moved a number. How often to press a plus button depends on where it started.
 - No action half worked, the model's checklist has nothing left open, and you did not add to the request while it ran.
+- The run before it finished. Otherwise this one may only have done what was left.
 - You were not asked anything, no password field was on screen, and no protected app was in front.
 - Typed text and timer lengths come from your own words.
 - The request is a command that names its subject, such as "turn on Do Not Disturb". Questions, "the latest", "tomorrow", "turn it off" and "go ahead" are left to the model, because they mean something else each time.
 - The reply does not ask anything, does not say that something failed, and does not report a number that you did not say.
 
-A run whose touches only led from page to page is saved but marked, because the model may have found
-nothing to change. Its repeat ends with one model request to check the result. If the model then has to
-act, the shortcut is dropped.
+A run that changed fewer things than you asked for is saved but marked, because the model may have found
+something as you wanted it already. "Turn on dark theme and Bluetooth" with Bluetooth already on is one
+such run. Its repeat ends with one model request to check the result. If the model then has to act, the
+shortcut is dropped.
 
 A shortcut belongs to the app that was in front when you asked, because the same words can mean
 something else in another app. With "Also ask before sending and paying" on, shortcuts learned while it

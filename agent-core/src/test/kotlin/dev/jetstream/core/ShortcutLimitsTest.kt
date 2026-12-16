@@ -409,4 +409,43 @@ class ShortcutLimitsTest {
         assertTrue("could not be read" in model.text(1))
         assertEquals(0, shortcuts.count.value)
     }
+
+    /** One of two things was already so, and the model had no reason to touch it. The next time it may not be. */
+    @Test
+    fun `a request for two things of which only one was done has the model check the result`() = runTest {
+        val on = mutableMapOf("Dark theme" to true, "Night Light" to false)
+        device.tree = { if (device.app == "com.android.settings") on.entries.mapIndexed { i, (name, state) -> row(name, 100f + 100 * i, state) } else listOf(row("Library", 20f)) }
+        device.onTap = { at -> on.keys.toList()[((at.y - 100) / 100).toInt()].let { on[it] = !on.getValue(it) } }
+        device.onSettings = { device.app = "com.android.settings" }
+        val request = "turn on dark theme and night light"
+        val display = call("open_settings", "page" to "display")
+        ask(request, turn(display, toggle("Night Light", true), finish("Both are on.")))
+        assertSaved()
+
+        device.app = "com.example.app"
+        on["Dark theme"] = false
+        on["Night Light"] = false
+        ask(request, turn(toggle("Dark theme", true)), says("Both are on."))
+        assertEquals(mapOf("Dark theme" to true, "Night Light" to true), on.toMap())
+        assertEquals(0, shortcuts.count.value, "the model had to add something, so the steps were not enough")
+
+        device.app = "com.example.app"
+        on.keys.forEach { on[it] = false }
+        ask(request, turn(display, toggle("Dark theme", true), toggle("Night Light", true), finish("Both are on.")))
+        device.app = "com.example.app"
+        on.keys.forEach { on[it] = false }
+        assertEquals(0, ask(request).received.size, "both were done, so there is nothing to check")
+        assertEquals(mapOf("Dark theme" to true, "Night Light" to true), on.toMap())
+    }
+
+    @Test
+    fun `a run that picks up where an unfinished one left off is not saved`() = runTest {
+        device.tree = { listOf(row("Page ${"x".repeat(page)}", 20f), row("Send", 200f), row("Next", 300f)) }
+        device.onTap = { page++ }
+        val model = Model(listOf(turn(label("Send")), ModelException(ModelErrorKind.NETWORK, "no network"), turn(label("Next")), says("The report is sent.")))
+        val loop = loop(model)
+        assertIs<AgentOutcome.Failed>(loop.run("send the report"))
+        assertIs<AgentOutcome.Completed>(loop.run("send the report"))
+        assertNotSaved("did not finish")
+    }
 }

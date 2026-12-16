@@ -149,7 +149,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 164 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, and the Claude client.
+**Unit tested** (`./gradlew test`, 166 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, and the Claude client.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 

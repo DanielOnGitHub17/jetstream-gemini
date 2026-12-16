@@ -29,6 +29,7 @@ object ShortcutRules {
             "instead|more|else|first|second|third)\\b",
     )
     private val CLAUSE = Regex("[,;.]|\\b(and|then)\\b")
+    private val ON_THE_WAY = Regex("^(open|launch|go to|navigate|show|find)\\b")
     private val COMPLAINT = Regex(
         "^\\W*(no|why)\\b|\\b(wrong|undo|try again|still|nothing|not|never|cannot|(did|does|do|is|was|has|have|are|were|ca|wo)n['\u2019]?t)\\b",
         RegexOption.IGNORE_CASE,
@@ -62,6 +63,10 @@ object ShortcutRules {
         val opening = request.split(CLAUSE).first().trim()
         return !REFERS_BACK.containsMatchIn(if (opening.split(" ").size >= MIN_OPENING_WORDS) opening else request)
     }
+
+    /** How many things [request] asks to be done. "Open Settings and search for bluetooth" is one: opening something is on the way. */
+    internal fun goals(request: String): Int =
+        LocalCommands.plain(request).split(CLAUSE).map { it.trim() }.count { it.isNotEmpty() && !ON_THE_WAY.containsMatchIn(it) }.coerceAtLeast(1)
 
     /**
      * "That didn't work", "it's still off" and the like, said straight after a run. When in doubt it
@@ -100,15 +105,17 @@ internal class ShortcutLearner(
     private val request: String, private val app: String?, private val strict: Boolean,
     private val policy: SafetyPolicy, private val match: ScreenMatch,
 ) {
-    /** How far the run shows by itself that it did something. Text that was typed only shows it until the page changes. */
-    private enum class Proof { NONE, TYPED, CHANGED }
-
     /** A touch, the screen it found and what was drawn under it. */
     private class Touch(val app: String?, val elements: List<UiElement>, val screen: Expected.Screen)
 
     private val steps = ArrayList<SavedStep>()
     private var didSomething = false
-    private var proof = Proof.NONE
+
+    /** How many steps were seen to change something. */
+    private var changes = 0
+
+    /** True while text that was typed is on the page in front, which also shows that something was done. */
+    private var typed = false
     private var planOpen = false
 
     /** True while the saved steps are sure to have led to the page in front, whatever was open before them. */
@@ -176,11 +183,11 @@ internal class ShortcutLearner(
             latest = null
         }
         when (action) {
-            is AgentAction.SetToggle, is AgentAction.SetTimer -> proof = Proof.CHANGED
-            is AgentAction.TypeText -> if (proof == Proof.NONE) proof = Proof.TYPED
+            is AgentAction.SetToggle, is AgentAction.SetTimer -> changes++
+            is AgentAction.TypeText -> typed = true
             else -> Unit
         }
-        didSomething = didSomething || proof != Proof.NONE || (need == Need.SCREEN || need == Need.PIXELS) && action !is AgentAction.PressKey
+        didSomething = didSomething || changes > 0 || (need == Need.SCREEN || need == Need.PIXELS) && action !is AgentAction.PressKey
     }
 
     /**
@@ -203,10 +210,10 @@ internal class ShortcutLearner(
         val touch = unsettled ?: return
         unsettled = null
         when (if (app == touch.app) match.change(touch.elements, elements) else Change.ANOTHER_PAGE) {
-            Change.NONE -> if (drawnDifferently(touch.screen.patch, shot)) proof = Proof.CHANGED else rule("a touch changed nothing that can be checked")
+            Change.NONE -> if (drawnDifferently(touch.screen.patch, shot)) changes++ else rule("a touch changed nothing that can be checked")
             Change.NUMBERS -> rule("a touch moved a number, which may start from another value the next time")
-            Change.ON_THE_PAGE -> proof = Proof.CHANGED
-            Change.ANOTHER_PAGE -> if (proof == Proof.TYPED) proof = Proof.NONE
+            Change.ON_THE_PAGE -> changes++
+            Change.ANOTHER_PAGE -> typed = false
         }
     }
 
@@ -236,7 +243,9 @@ internal class ShortcutLearner(
             !confirmed && end == null -> rule("the final screen says too little to be recognised again")
             end != null && changedNothing(end) -> rule("the last action changed nothing on screen")
         }
-        return if (reason == null) SavedRun(request, app, strict, steps, end, proven = proof != Proof.NONE) else null
+        // Fewer changes than things asked for: one of them may have been so already, and need not be the next time.
+        val proven = changes + (if (typed) 1 else 0) >= ShortcutRules.goals(request)
+        return if (reason == null) SavedRun(request, app, strict, steps, end, proven) else null
     }
 
     private fun changedNothing(end: Expected.Screen): Boolean {

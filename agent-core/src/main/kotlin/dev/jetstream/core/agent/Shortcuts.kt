@@ -34,8 +34,8 @@ data class SavedStep(val call: ToolCall, val expected: Expected)
  * [app] is what was in front when the request was made, because the same words can mean something
  * else in another app. [strict] is true when the model had been told to ask before sending or paying.
  * [end] is the screen the run finished on, or null when every closing action confirmed its own result.
- * [proven] is false when the run only led somewhere, so that the model has to check what is there:
- * it may have found things already as the user wanted them, which need not be so the next time.
+ * [proven] is false when the run changed less than was asked for, so that the model has to check the
+ * result: it may have found things already as the user wanted them, which need not be so the next time.
  */
 data class SavedRun(
     val request: String, val app: String?, val strict: Boolean,
