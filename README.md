@@ -142,7 +142,7 @@ The Claude client is tested against **a local replay of the streaming format, no
 - talking mid-task on the tablet, with sentences played in through a debug hook that enters at the recogniser's own callbacks: the next action waiting while a sentence was in progress, a reply discarded and re-sent, the rest of a batch skipped, and wait, go on and stop;
 - the confirmation gate on the tablet: Deny left the button unpressed, Allow pressed it;
 - saving an API key (stored encrypted), and a request with a deliberately invalid key reaching `api.anthropic.com` and coming back as a clear "key rejected" message;
-- the minified release APK on the tablet: self-test, demo and the invalid-key request all work;
+- the minified release APK on the tablet: self-test, both demos and the invalid-key request all work;
 - the Quick Settings tile starting the recognizer, and text-to-speech reporting that it started and finished an utterance. The emulator had no audio, so nothing was heard or understood.
 
 Logs and screenshots from those runs are in [docs/verification](docs/verification).
