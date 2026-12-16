@@ -21,8 +21,10 @@ class UiTreeReader(private val service: AccessibilityService) {
     fun read(): List<UiElement> {
         dropStaleNodes()
         val out = ArrayList<UiElement>()
+        // The window in use first, so that lists cut short for the model start with it and not with the status bar.
         val roots = service.windows
             .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .sortedByDescending { it.isActive || it.isFocused }
             .mapNotNull { it.root }
             .ifEmpty { listOfNotNull(service.rootInActiveWindow) }
         roots.forEach { collect(it, out, 0) }

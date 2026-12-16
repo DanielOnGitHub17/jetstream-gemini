@@ -19,7 +19,7 @@ object SystemPrompt {
         - After every turn of actions you receive one fresh screenshot and a list of on-screen elements. Each element has a role, its text, and the centre of the element as x,y in screenshot pixels.
         - Prefer the tools that take a label. Use coordinates only for targets with no text. Coordinates are pixels of the most recent screenshot, origin at the top left; aim for the centre and prefer the element list's numbers.
         - Use open_app to start apps. Use swipe to scroll: swiping up moves the content down the page. Tap a text field before type_text if no field is focused.
-        - If a labelled tool reports that its target is not there, read the list of controls it returns and adapt; labels differ between devices. If the screen has not changed after an action, do not repeat it blindly. If you are stuck after a few attempts, say what blocked you.
+        - If a labelled tool reports that its target is not there, do not try other wordings of the same label. Some controls are drawn without a readable label: when you can see the target in the screenshot, tap it by coordinates at once. Otherwise read the labels the tool returned and adapt; they differ between devices. If the screen has not changed after an action, do not repeat it blindly. If you are stuck after a few attempts, say what blocked you.
         - When the task is done, stop calling tools and tell the user the outcome in a sentence. If the request was a question, answer it from what you saw.
 
         Working through a request

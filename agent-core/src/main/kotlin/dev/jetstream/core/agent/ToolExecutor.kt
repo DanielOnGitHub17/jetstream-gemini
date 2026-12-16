@@ -120,9 +120,12 @@ class ToolExecutor(
 
     /** A page that was just asked for may still be sliding in, so a control that is missing gets a few more looks. */
     private suspend fun <T : Any> lookFor(find: (List<UiElement>) -> T?): Pair<T?, List<UiElement>> {
+        val started = System.nanoTime()
         var tree = device.uiTree()
         repeat(LOOKS) {
             find(tree)?.let { return it to tree }
+            // Reading a busy screen can take a few hundred milliseconds, so the looks are capped by time as well.
+            if (System.nanoTime() - started > LOOK_BUDGET_NANOS) return null to tree
             delay(LOOK_AGAIN_MS)
             tree = device.uiTree()
         }
@@ -139,7 +142,8 @@ class ToolExecutor(
         val (target, tree) = lookFor { ScreenFinder.labelled(it, action.text).getOrNull(action.nth - 1) }
         target ?: return ToolOutcome(
             "Nothing on screen is labelled \"${action.text}\"" + (if (action.nth > 1) " ${action.nth} times" else "") +
-                ". Labels on this screen: ${ScreenFinder.summary(tree)}.",
+                ". If you can see it in the screenshot it has no readable label: use tap with coordinates. " +
+                "Labels on this screen: ${ScreenFinder.summary(tree)}.",
             isError = true,
         )
         tapOn(target, tree)?.let { return ToolOutcome(it, isError = true) }
@@ -287,6 +291,7 @@ class ToolExecutor(
         const val SETTLED_POLLS = 3
         const val LOOKS = 8
         const val LOOK_AGAIN_MS = 150L
+        const val LOOK_BUDGET_NANOS = 1_200_000_000L
         const val PAGE_POLLS = 30
         const val PAGE_POLL_MS = 100L
         const val QUIET_MS = 200L
