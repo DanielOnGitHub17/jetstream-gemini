@@ -105,7 +105,8 @@ data class RuntimeState(
 class AgentRuntime(private val context: Context, private val settings: SettingsStore, private val shortcuts: Shortcuts) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val voiceIn = VoiceInput(context) { settings.settings.value.speechSettleMs.toLong() }
-    private val voiceOut by lazy { VoiceOutput(context) }
+    private val speaker = lazy { VoiceOutput(context) }
+    private val voiceOut by speaker
 
     private val mutableState = MutableStateFlow(RuntimeState())
     val state: StateFlow<RuntimeState> get() = mutableState
@@ -231,9 +232,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             append(Speaker.ASSISTANT, done)
             append(Speaker.SYSTEM, String.format(Locale.US, "Took %.1f s on the device, with no model request.", took / 1000.0))
             mutableState.update { it.copy(phase = Phase.IDLE, status = done) }
-            say(done)
-            if (settings.settings.value.handsFree && voiceArmed) listen()
-        }
+            scope.launch { say(done) }
+        }.also { it.invokeOnCompletion { resumeListening() } }
     }
 
     /**
@@ -364,12 +364,13 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
 
     fun stop(endVoice: Boolean = true) {
         if (endVoice) live?.stop()
-        voiceArmed = false
+        // Saying "stop" ends the task, not the listening: only the mic button and STOP do that.
+        if (endVoice) voiceArmed = false
         duplex?.cancel()
         listening?.cancel()
         question?.complete(null)
         confirmation?.complete(false)
-        voiceOut.stop()
+        quiet()
         if (task?.isActive == true) {
             task?.cancel()
             append(Speaker.SYSTEM, "Stopped.")
@@ -425,7 +426,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             return
         }
         voiceArmed = true
-        voiceOut.stop()
+        quiet()
         warmUp()
         if (task?.isActive == true && settings.settings.value.keepListening) keepListening() else listen()
     }
@@ -475,7 +476,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             fail("GPT-Live needs an OpenAI key. Add one in Settings, or switch the voice engine back to Android's own.")
             return null
         }
-        voiceOut.stop()
+        quiet()
         warmUp()
         val session = LiveVoice(
             key,
@@ -497,6 +498,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         mutableState.update { it.copy(hearing = true, status = if (it.busy) it.status else "Listening…") }
         session.start()
         return session
+    }
+
+    /** Cuts speech short, without starting the speech engine just to tell it to be quiet. */
+    private fun quiet() {
+        if (speaker.isInitialized()) voiceOut.stop()
     }
 
     private suspend fun say(text: String) {
@@ -544,8 +550,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 reportUsage()
                 val problem = spoken.take(120).takeIf { outcome !is AgentOutcome.Completed }
                 mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120), alert = problem) }
-                say(spoken)
-                if (settings.settings.value.handsFree && voiceArmed) listen()
+                // Outside the task, so that the task is over, and the next request is a new one, before the sentence is.
+                scope.launch { say(spoken) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -556,7 +562,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 duplex?.cancel()
                 onDone(outcome)
             }
-        }
+        }.also { it.invokeOnCompletion { resumeListening() } }
         if (voiceArmed && settings.settings.value.keepListening) keepListening()
     }
 
@@ -744,23 +750,41 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         listening?.cancel()
         listening = scope.launch {
             mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
+            val began = SystemClock.elapsedRealtime()
             val heard = voiceIn.listen(onPartial = ::setStatus)
+            val ended = SystemClock.elapsedRealtime()
             if (heard != null) {
                 heardAt = SystemClock.elapsedRealtime()
                 submit(heard)
+                // A request that started a task is picked up again when the task ends; anything else, here.
+                scope.launch { resumeListening() }
                 return@launch
             }
-            mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
+            val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
+            val again = voiceArmed && !voiceIn.languageUnavailable && (question != null || confirmation != null || idleHandsFree)
+            if (!again) mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
             if (voiceIn.languageUnavailable) {
                 voiceArmed = false
                 fail("Speech recognition is not set up for this device's language. Install a speech language pack, or type instead.")
                 return@launch
             }
-            val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
-            if (voiceArmed && (question != null || confirmation != null || idleHandsFree)) {
-                delay(RELISTEN_DELAY_MS)
+            if (again) {
+                // A session that ended at once was refused, usually because the recognizer was still busy: give it longer.
+                val refused = SystemClock.elapsedRealtime() - began < REFUSED_WITHIN_MS
+                delay(if (refused) BUSY_DELAY_MS else RELISTEN_DELAY_MS)
+                Log.i(TAG, "voice: listening again ${SystemClock.elapsedRealtime() - ended} ms after the last session ended")
                 listen()
             }
+        }
+    }
+
+    /** Opens the microphone again after anything that closed it, for as long as the user has not paused it. */
+    private fun resumeListening() {
+        scope.launch {
+            // While JetStream itself is talking the recognizer would hear it.
+            speakingAloud.first { !it }
+            val idle = task?.isActive != true && listening?.isActive != true && duplex?.isActive != true
+            if (voiceArmed && live == null && idle && settings.settings.value.handsFree) listen()
         }
     }
 
@@ -815,13 +839,16 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         append(Speaker.SYSTEM, message, essential = true)
         mutableState.update { it.copy(phase = Phase.IDLE, status = message, alert = message) }
         scope.launch { say(message) }
+        resumeListening()
     }
 
     private companion object {
         const val TAG = "JetStream"
         const val MAX_LINES = 200
         const val ANSWER_TIMEOUT_MS = 90_000L
-        const val RELISTEN_DELAY_MS = 500L
+        const val RELISTEN_DELAY_MS = 50L
+        const val BUSY_DELAY_MS = 400L
+        const val REFUSED_WITHIN_MS = 300L
         const val ACKNOWLEDGEMENT = "On it."
         const val DEMO_VOICE_DELAY_MS = 400L
         const val DEMO_VOICE_MS = 1200L
