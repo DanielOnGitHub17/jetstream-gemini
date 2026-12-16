@@ -38,6 +38,8 @@ sealed interface AgentEvent {
     data class AssistantText(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
     data class ToolFinished(val call: ToolCall, val outcome: ToolOutcome) : AgentEvent
+    /** An action the model asked for that was not started because the user spoke first. */
+    data class ToolSkipped(val call: ToolCall) : AgentEvent
     /** Tokens one model request used. Refused and cut-off requests are billed too, so they report as well. */
     data class Used(val usage: Usage) : AgentEvent
     data class PlanUpdated(val items: List<PlanItem>) : AgentEvent
@@ -103,9 +105,8 @@ class AgentLoop(
      * A finished utterance heard during a task. Stop, wait and go on act here and never reach the
      * model; everything else is delivered to it, and what it means is the model's call.
      */
-    fun heard(utterance: String): Heard {
-        speaking.value = false
-        return when (SpokenCommand.of(utterance)) {
+    fun heard(utterance: String): Heard = try {
+        when (SpokenCommand.of(utterance)) {
             SpokenCommand.STOP -> {
                 runJob?.cancel()
                 Heard.STOPPED
@@ -126,6 +127,9 @@ class AgentLoop(
                 Heard.DELIVERED
             }
         }
+    } finally {
+        // Last, because releasing the hold can run the loop on the spot, and it must find the utterance waiting.
+        speaking.value = false
     }
 
     private fun setPaused(value: Boolean) {
@@ -239,7 +243,10 @@ class AgentLoop(
                 if (index > 0) delay(BETWEEN_TOOLS_MS)
                 hold()
                 if (injected.isNotEmpty()) {
-                    results += calls.drop(index).map { ToolResult(it.id, listOf(Part.Text(SKIPPED_FOR_SPEECH)), isError = true) }
+                    results += calls.drop(index).map {
+                        onEvent(AgentEvent.ToolSkipped(it))
+                        ToolResult(it.id, listOf(Part.Text(SKIPPED_FOR_SPEECH)), isError = true)
+                    }
                     break
                 }
                 onEvent(AgentEvent.ToolStarted(call))

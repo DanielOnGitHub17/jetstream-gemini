@@ -19,6 +19,7 @@ import dev.jetstream.core.tools.ParseResult
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolInputParser
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceTimeBy
@@ -88,6 +89,21 @@ class SpeechDuringTaskTest {
         assertEquals(AgentOutcome.Completed("Done."), task.await())
     }
 
+    /** On a phone the loop runs on the main thread and resumes in place, inside the call that ends the hold. */
+    @Test
+    fun `the utterance that ends a hold is already waiting when the loop moves on`() = runTest {
+        lateinit var loop: AgentLoop
+        val session = StepSession(listOf(tools(tap("a"), tap("b")), done("Left them."))) { if (it == 1) loop.userSpeaking(true) }
+        loop = loop(session)
+        val task = async(Dispatchers.Unconfined) { loop.run("tap two things") }
+
+        assertEquals(Heard.DELIVERED, loop.heard("leave those"))
+
+        assertEquals(AgentOutcome.Completed("Left them."), task.await())
+        assertEquals(0, device.gestures.size, "a loop resumed in place must not act before it has the utterance")
+        assertEquals(listOf("leave those"), session.received[1].said())
+    }
+
     @Test
     fun `speech that never produces a transcript only holds the task for a short time`() = runTest {
         lateinit var loop: AgentLoop
@@ -143,6 +159,7 @@ class SpeechDuringTaskTest {
         assertTrue(results.drop(1).all { (it.parts.first() as Part.Text).text == AgentLoop.SKIPPED_FOR_SPEECH })
         assertEquals(listOf("leave the other two"), session.received[1].said())
         assertEquals(1, events.count { it is AgentEvent.ToolStarted })
+        assertEquals(listOf("b", "c"), events.filterIsInstance<AgentEvent.ToolSkipped>().map { it.call.id })
     }
 
     @Test

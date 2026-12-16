@@ -198,12 +198,15 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
 
     /** A finished utterance, or null when the recognizer gave up without one. */
     fun speechFinal(text: String?) {
-        running?.userSpeaking(false)
-        val said = text?.trim().orEmpty()
-        if (said.isEmpty()) return
         val agent = running
+        val said = text?.trim().orEmpty()
+        if (said.isEmpty()) {
+            agent?.userSpeaking(false)
+            return
+        }
         if (agent == null || task?.isActive != true || question != null || confirmation != null) {
             submit(said)
+            agent?.userSpeaking(false)
             return
         }
         append(Speaker.USER, said)
@@ -386,6 +389,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
             is AgentEvent.ToolFinished ->
                 Log.i(TAG, "${event.call.name} -> ${if (event.outcome.isError) "error: " else ""}${event.outcome.message}")
+            is AgentEvent.ToolSkipped -> Log.i(TAG, "${event.call.name} -> not run: the user spoke first")
             is AgentEvent.Used -> taskUsage += event.usage
             is AgentEvent.PlanUpdated -> showPlan(event.items)
             AgentEvent.ReplyDiscarded -> {
