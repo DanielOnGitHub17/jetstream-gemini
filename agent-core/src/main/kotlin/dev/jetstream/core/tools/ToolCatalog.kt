@@ -28,6 +28,7 @@ object ToolCatalog {
     const val SET_TOGGLE = "set_toggle"
     const val OPEN_SETTINGS = "open_settings"
     const val SCROLL_TO_TEXT = "scroll_to_text"
+    const val SCROLL = "scroll"
     const val FINISH = "finish"
     const val SET_TIMER = "set_timer"
     const val SET_ALARM = "set_alarm"
@@ -95,6 +96,17 @@ object ToolCatalog {
                 "text" to described(string, "The label, or the start of it. Case does not matter."),
                 "nth" to described(integer, "Which match to tap when several share the label, in reading order. Normally 1."),
             ),
+        ),
+        ToolSpec(
+            SCROLL,
+            "Scroll one part of the screen, the right way to scroll whenever the screen has more than one pane. It scrolls the " +
+                "pane that holds the text you name, never the middle of the display, and says at once when nothing moved.",
+            obj(
+                "direction" to mapOf("type" to "string", "enum" to listOf("down", "up", "left", "right")),
+                "in" to described(string, "Text of anything visible inside the pane or list to scroll. Empty scrolls the pane last touched, or the largest."),
+                "pages" to described(integer, "How many screenfuls, 1 to 5. Normally 1."),
+            ),
+            strict = false,
         ),
         ToolSpec(
             SCROLL_TO_TEXT,

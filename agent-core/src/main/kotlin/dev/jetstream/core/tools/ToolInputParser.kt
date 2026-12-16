@@ -5,6 +5,7 @@ import dev.jetstream.core.device.IntentRequest
 import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.agent.ScrollDirection
 import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.device.SettingsPage
 import dev.jetstream.core.gesture.Gesture
@@ -70,6 +71,14 @@ class ToolInputParser(private val image: Size) {
                 val page = input.string("page", 32)
                 AgentAction.OpenSettings(
                     SettingsPage.of(page) ?: throw InvalidInput("page must be one of ${ToolCatalog.SETTINGS_PAGES.joinToString()}")
+                )
+            }
+            ToolCatalog.SCROLL -> {
+                val direction = input.string("direction", 8)
+                AgentAction.Scroll(
+                    ScrollDirection.entries.firstOrNull { it.name.equals(direction, true) } ?: throw InvalidInput("direction must be down, up, left or right"),
+                    input.string("in", MAX_LABEL, allowEmpty = true),
+                    input.long("pages", 1, 5).toInt(),
                 )
             }
             ToolCatalog.SCROLL_TO_TEXT -> {

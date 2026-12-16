@@ -828,6 +828,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         ToolCatalog.DOUBLE_TAP -> "Double-tapping"
         ToolCatalog.LONG_PRESS -> "Pressing and holding"
         ToolCatalog.SWIPE -> "Swiping"
+        ToolCatalog.SCROLL -> "Scrolling"
         ToolCatalog.DRAG -> "Dragging"
         ToolCatalog.PINCH -> "Pinching"
         ToolCatalog.MULTI_TOUCH -> "Multi-touch gesture"
