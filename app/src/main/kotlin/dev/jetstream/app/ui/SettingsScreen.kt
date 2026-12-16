@@ -53,7 +53,7 @@ fun SettingsScreen(
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onSaveKey: (String?) -> Unit,
     onBack: () -> Unit,
-    onSelfTest: (() -> Unit)?,
+    onSelfTest: () -> Unit,
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -202,12 +202,10 @@ fun SettingsScreen(
                     if (hasKey) TextButton(onClick = { onSaveKey(null) }) { Text("Remove key") }
                 }
 
-                if (onSelfTest != null) {
-                    Card {
-                        Title("Debug")
-                        Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
-                        FilledTonalButton(onClick = onSelfTest) { Text("Run device self-test") }
-                    }
+                Card {
+                    Title("Diagnostics")
+                    Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
+                    FilledTonalButton(onClick = onSelfTest) { Text("Run device self-test") }
                 }
             }
         }

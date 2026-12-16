@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.jetstream.app.BuildConfig
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.service.JetStreamAccessibilityService
@@ -55,7 +54,7 @@ class MainActivity : ComponentActivity() {
                         onChange = app.settings::update,
                         onSaveKey = app.settings::setApiKey,
                         onBack = { showSettings = false },
-                        onSelfTest = if (BuildConfig.DEBUG) ({ SelfTest.run(app.runtime) }) else null,
+                        onSelfTest = { SelfTest.run(app.runtime) },
                     )
                 } else {
                     HomeScreen(

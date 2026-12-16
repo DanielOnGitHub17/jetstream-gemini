@@ -17,7 +17,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the debug key so the APK installs for testing. Anything published
+            // needs a real signing key instead; see docs/releasing.md.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

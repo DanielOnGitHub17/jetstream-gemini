@@ -207,7 +207,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             var outcome: AgentOutcome? = null
             try {
                 outcome = agent.run(request)
-                Log.i(TAG, "task ended: ${outcome::class.simpleName}" + ((outcome as? AgentOutcome.Failed)?.let { ", ${it.message}" } ?: ""))
+                Log.i(TAG, "task ended: " + describe(outcome))
                 val spoken = report(outcome)
                 mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
                 if (settings.settings.value.speakReplies) voiceOut.speak(spoken)
@@ -221,6 +221,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 onDone(outcome)
             }
         }
+    }
+
+    /** Spelled out because class names do not survive minification. */
+    private fun describe(outcome: AgentOutcome): String = when (outcome) {
+        is AgentOutcome.Completed -> "Completed"
+        is AgentOutcome.StepLimit -> "StepLimit after ${outcome.steps} steps"
+        is AgentOutcome.Refused -> "Refused"
+        is AgentOutcome.Failed -> "Failed, ${outcome.message}"
     }
 
     private fun report(outcome: AgentOutcome): String = when (outcome) {
