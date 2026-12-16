@@ -8,7 +8,13 @@ It changes dark theme and Do Not Disturb and puts both back the way it found the
     python scripts/benchmark.py --serial emulator-5554 --label "baseline" [--tasks dark,search] [--repeat 2]
         [--model claude-haiku-5-5] [--effort low] [--fast true] [--long-edge 1024]
 
-The model, effort, fast mode and screenshot size it sets stay set in the app afterwards.
+With --learned it measures learned shortcuts instead: each task runs twice, first with its shortcut
+forgotten so that the model does it, then again so that the saved steps are repeated.
+
+    python scripts/benchmark.py --serial <tablet> --label "learned" --instant false --warm --learned --tasks dnd_on,dnd
+
+The model, effort, fast mode, screenshot size and shortcut setting stay set in the app afterwards.
+Without --learned, learned shortcuts are switched off so that every run measures the model.
 """
 import argparse
 import os
@@ -67,7 +73,14 @@ TASKS = {
     "dnd": dict(
         say="turn on Do Not Disturb, then turn it off again",
         before=lambda d: d.shell("cmd notification set_dnd off"),
+        # It ends as it began, so the run also has to be caught with Do Not Disturb on.
+        during=lambda d: d.zen() != "0",
         check=lambda d: d.zen() == "0",
+    ),
+    "dnd_on": dict(
+        say="turn on Do Not Disturb",
+        before=lambda d: d.shell("cmd notification set_dnd off"),
+        check=lambda d: d.zen() != "0",
     ),
     "timer": dict(
         say="open the Clock app and start a 10 second timer",
@@ -78,6 +91,9 @@ TASKS = {
         after=lambda d: (time.sleep(1), d.shell("am force-stop com.google.android.deskclock")),
     ),
 }
+
+
+DEFAULT_TASKS = "dark,search,dnd,timer"
 
 
 def run(device, name, timeout, extras="", warm=False):
@@ -95,8 +111,13 @@ def run(device, name, timeout, extras="", warm=False):
     device.shell(f"am broadcast -n {RECEIVER} -a {ACTION} --es say '{task['say']}' --ez fresh true{extras}")
     deadline = time.time() + timeout
     log = ""
+    caught = "during" not in task
     while time.time() < deadline:
-        time.sleep(2)
+        pause = time.time() + 2
+        while not caught and time.time() < pause:
+            caught = task["during"](device)
+            time.sleep(0.2)
+        time.sleep(max(0, pause - time.time()))
         log = device.log()
         if "task ended" in log or "task failed" in log:
             break
@@ -115,7 +136,8 @@ def run(device, name, timeout, extras="", warm=False):
     result["cost"] = float(cost.group(2)) if cost and cost.group(2) else (0.005 if cost else None)
     if result.get("requests") == 0:
         result["cost"] = 0.0
-    result["ok"] = result["outcome"] == "completed" and bool(task["check"](device))
+    result["ok"] = result["outcome"] == "completed" and caught and bool(task["check"](device))
+    result["shortcut"] = re.findall(r"shortcut: (.*)", log)
     task.get("after", lambda d: None)(device)
     return result
 
@@ -124,7 +146,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument("--label", default="run")
-    parser.add_argument("--tasks", default=",".join(TASKS))
+    parser.add_argument("--tasks", default=DEFAULT_TASKS, help="any of " + ", ".join(TASKS))
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=150)
     parser.add_argument("--model", help="one of the Claude models the app offers")
@@ -133,6 +155,7 @@ def main():
     parser.add_argument("--long-edge", type=int, help="screenshot long edge in pixels")
     parser.add_argument("--warm", action="store_true", help="warm up before each task, as opening the microphone does")
     parser.add_argument("--instant", choices=["true", "false"], help="false sends every request to the model")
+    parser.add_argument("--learned", action="store_true", help="run each task twice: by the model, then from its learned shortcut")
     parser.add_argument("--think", choices=["true", "false"], help="false turns thinking off where the model allows it")
     args = parser.parse_args()
     extras = "".join(
@@ -140,17 +163,20 @@ def main():
         for flag, value in (("--es model", args.model), ("--es effort", args.effort), ("--ez fast", args.fast),
                             ("--ei long_edge", args.long_edge), ("--ez think", args.think), ("--ez instant", args.instant))
         if value is not None
-    )
+    ) + f" --ez shortcuts {'true' if args.learned else 'false'}"
 
     device = Device(args.serial)
     night, zen = device.night(), device.zen()
     results = []
     try:
         for name in args.tasks.split(","):
-            for _ in range(args.repeat):
+            for attempt in ["first", "repeat"] * args.repeat if args.learned else [""] * args.repeat:
+                if attempt == "first":
+                    device.shell(f"am broadcast -n {RECEIVER} -a {ACTION} --es forget '{TASKS[name]['say']}'")
                 results.append(run(device, name, args.timeout, extras, args.warm))
-                print("  ", name, results[-1]["outcome"], "ok" if results[-1]["ok"] else "NOT VERIFIED",
-                      results[-1].get("total"), file=sys.stderr)
+                results[-1]["task"] = f"{name}, {attempt}" if attempt else name
+                print("  ", results[-1]["task"], results[-1]["outcome"], "ok" if results[-1]["ok"] else "NOT VERIFIED",
+                      results[-1].get("total"), *results[-1]["shortcut"], sep="  ", file=sys.stderr)
     finally:
         device.shell("cmd uimode night " + ("yes" if night else "no"))
         if zen == "0":
@@ -161,17 +187,20 @@ def main():
     def sec(ms):
         return f"{ms / 1000:.1f}"
 
+    # Time spent repeating saved steps belongs to neither the model nor any one action, so it has a column of its own.
+    extra = ["Repeating s"] if args.learned else []
+    columns = ["Task", "Result", "Total s", "Requests", "Actions", "Model s", "Screen s", "Acting s", "Settle s", *extra, "Other s", "Cost"]
     print(f"\n### {args.label}\n")
-    print("| Task | Result | Total s | Requests | Actions | Model s | Screen s | Acting s | Settle s | Other s | Cost |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    print("| " + " | ".join(columns) + " |")
+    print("| " + " | ".join("---" for _ in columns) + " |")
     for r in results:
         if "total" not in r:
-            print(f"| {r['task']} | {r['outcome']} | | | | | | | | | |")
+            print(f"| {r['task']} | {r['outcome']} |" + " |" * (len(columns) - 2))
             continue
         cost = "" if r["cost"] is None else f"${r['cost']:.2f}"
         print(f"| {r['task']} | {'ok' if r['ok'] else r['outcome'] + ', not verified'} | {sec(r['total'])} | {r['requests']} | "
               f"{r['actions']} | {sec(r['model'])} | {sec(r['screen'])} | {sec(r['act'])} | {sec(r['settle'])} | "
-              f"{sec(r['other'])} | {cost} |")
+              + (f"{sec(r.get('repeat', 0))} | " if args.learned else "") + f"{sec(r['other'])} | {cost} |")
     steps = [s for r in results for s in r["steps"]]
     done = [r for r in results if "total" in r]
     if steps and done:
@@ -183,6 +212,15 @@ def main():
         print(f"Sum: {sec(sum(r['total'] for r in done))} s for {len(done)} tasks, "
               f"{sum(1 for r in results if r['ok'])}/{len(results)} verified, "
               f"${sum(r['cost'] or 0 for r in results):.2f}.")
+    if args.learned:
+        print()
+        for first, repeat in zip(results[::2], results[1::2]):
+            if "total" in first and "total" in repeat:
+                print(f"{first['task'].split(',')[0]}: {first['requests']} requests and {sec(first['total'])} s the first time, "
+                      f"{repeat['requests']} requests and {sec(repeat['total'])} s the second time. "
+                      f"Shortcut: {'; '.join(first['shortcut'] + repeat['shortcut']) or 'nothing logged'}.")
+    else:
+        print("\nLearned shortcuts are now off in the app. Switch them back on in Settings to use them.")
 
 
 if __name__ == "__main__":
