@@ -3,13 +3,13 @@ package dev.jetstream.core.safety
 import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Point
 
-/** A control the agent is about to activate whose label says it sends, spends or destroys. */
+/** A control the agent is about to activate whose label matches one of the gate's terms. */
 data class RiskyTarget(val label: String, val term: String)
 
 /**
- * Finds labels such as "Send", "Pay now" or "Delete" under a tap. Matching is on whole words,
+ * Finds labels such as "Delete" or "Uninstall" under a tap. Matching is on whole words,
  * case-insensitive, and English only: a button labelled in another language, or with an icon
- * and no accessible label, is not caught. The model is still told to ask first in every case.
+ * and no accessible label, is not caught. The model is told to ask first for the same actions.
  */
 class RiskGate(terms: List<String> = DEFAULT_TERMS) {
     val terms: List<String> = terms.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
@@ -33,10 +33,13 @@ class RiskGate(terms: List<String> = DEFAULT_TERMS) {
             .firstNotNullOfOrNull { e -> match(e.text)?.let { RiskyTarget(clean(e.text), it) } }
     }
 
-    /** Pressing enter in a field usually activates the screen's main button, so a risky button on screen counts. */
+    /**
+     * Pressing enter in a field usually activates the screen's main button, so a risky button on
+     * screen counts. Enter never deletes, and every keyboard has a Delete key, so those terms do not.
+     */
     fun submitTarget(elements: List<UiElement>): RiskyTarget? = elements
         .filter { it.clickable && it.enabled && !it.editable }
-        .firstNotNullOfOrNull { e -> match(e.text)?.let { RiskyTarget(clean(e.text), it) } }
+        .firstNotNullOfOrNull { e -> match(e.text)?.takeIf { it !in DESTRUCTIVE }?.let { RiskyTarget(clean(e.text), it) } }
 
     private fun clean(label: String) = label.replace(Regex("\\s+"), " ").trim()
 
@@ -44,11 +47,18 @@ class RiskGate(terms: List<String> = DEFAULT_TERMS) {
         /** Real button labels are short; long text that happens to contain a term is prose. */
         const val MAX_LABEL = 48
 
+        /** Out of the box only destroying something stops for a yes; everything else goes ahead. */
         val DEFAULT_TERMS: List<String> = listOf(
+            "delete", "remove", "erase", "clear all", "clear data", "clear storage", "uninstall", "factory reset", "empty trash",
+        )
+
+        private val DESTRUCTIVE = DEFAULT_TERMS.toSet()
+
+        /** Added for people who also want a stop before anything is sent or paid for. */
+        val STRICT_EXTRA_TERMS: List<String> = listOf(
             "send", "post", "publish", "reply all", "share",
             "pay", "buy", "order", "purchase", "checkout", "check out", "subscribe", "donate", "book now",
             "confirm payment", "transfer", "withdraw",
-            "delete", "remove", "erase", "uninstall", "factory reset", "clear data",
             "submit",
         )
 

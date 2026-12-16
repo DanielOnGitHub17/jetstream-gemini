@@ -24,6 +24,20 @@ import javax.crypto.spec.GCMParameterSpec
 /** [DEMO] replaces the model with a fixed script, so the app can be tried without an API key. */
 enum class Engine { CLAUDE, DEMO }
 
+/** One-tap choices of model and reasoning. The numbers behind them are in docs/performance.md. */
+enum class SpeedProfile(
+    val label: String,
+    val detail: String,
+    val model: String,
+    val effort: Effort,
+    val thinking: Boolean,
+    val fastMode: Boolean = false,
+) {
+    FASTEST("Fastest", "Fable 5.2 in fast mode. The quickest setup that finished every benchmark task; about twice the price.", "claude-fable-5-2", Effort.LOW, false, fastMode = true),
+    BALANCED("Balanced", "Fable 5.2. Nearly as quick, because it needs the fewest steps, and it does not skip any. The default.", "claude-fable-5-2", Effort.LOW, false),
+    ECONOMY("Economy", "Haiku 5.5. About a twentieth of the price and quick per step, but it sometimes stops before the job is done.", "claude-haiku-5-5", Effort.LOW, true),
+}
+
 data class AppSettings(
     val engine: Engine = Engine.CLAUDE,
     val provider: Provider = Provider.ANTHROPIC,
@@ -32,15 +46,29 @@ data class AppSettings(
     val openRouterModel: String = Provider.OPENROUTER.defaultModel,
     val effort: Effort = Effort.LOW,
     val fastMode: Boolean = false,
+    /** Off where the model allows it: these tasks are short steps, and thinking adds a second to each. */
+    val thinking: Boolean = false,
+    /** Carries out "open Clock", "go home" and a few common switches on the device, with no model request. */
+    val instantCommands: Boolean = true,
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
     val confirmRisky: Boolean = true,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
+    /** Off by default: only deleting stops for a yes. On adds sending, posting and paying. */
+    val strictApprovals: Boolean = false,
     val handsFree: Boolean = false,
+    /** Milliseconds the heard words must stay unchanged before JetStream acts on them; 0 waits for the recognizer. */
+    val speechSettleMs: Int = 700,
     val keepListening: Boolean = true,
     val speakReplies: Boolean = true,
 ) {
+    /** The profile these settings amount to, or null when they were set by hand to something else. */
+    val speedProfile: SpeedProfile?
+        get() = SpeedProfile.entries.firstOrNull { it.model == model && it.effort == effort && it.thinking == thinking && it.fastMode == fastMode }
+
+    fun with(profile: SpeedProfile) = copy(model = profile.model, effort = profile.effort, thinking = profile.thinking, fastMode = profile.fastMode)
+
     val activeModel: String
         get() = if (provider == Provider.OPENROUTER) openRouterModel.trim().ifEmpty { Provider.OPENROUTER.defaultModel } else model
 
@@ -51,11 +79,17 @@ data class AppSettings(
         fastMode = fastMode,
         screenshotLongEdge = screenshotLongEdge,
         stepCap = stepCap,
+        strictApprovals = strictApprovals,
+        quickThinking = !thinking,
     )
 
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
 
-    fun riskGate(): RiskGate? = if (confirmRisky) RiskGate(RiskGate.parse(riskyTerms)) else null
+    fun riskGate(): RiskGate? = when {
+        !confirmRisky -> null
+        strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
+        else -> RiskGate(RiskGate.parse(riskyTerms))
+    }
 }
 
 class SettingsStore(context: Context) {
@@ -85,8 +119,12 @@ class SettingsStore(context: Context) {
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
             .putBoolean("confirmRisky", s.confirmRisky)
+            .putBoolean("thinking", s.thinking)
+            .putBoolean("instantCommands", s.instantCommands)
+            .putBoolean("strictApprovals", s.strictApprovals)
             .putString("riskyTerms", s.riskyTerms)
             .putBoolean("handsFree", s.handsFree)
+            .putInt("speechSettleMs", s.speechSettleMs)
             .putBoolean("keepListening", s.keepListening)
             .putBoolean("speakReplies", s.speakReplies)
             .apply()
@@ -101,12 +139,16 @@ class SettingsStore(context: Context) {
             openRouterModel = prefs.getString("openRouterModel", d.openRouterModel)!!,
             effort = runCatching { Effort.valueOf(prefs.getString("effort", d.effort.name)!!) }.getOrDefault(d.effort),
             fastMode = prefs.getBoolean("fastMode", d.fastMode),
+            thinking = prefs.getBoolean("thinking", d.thinking),
+            instantCommands = prefs.getBoolean("instantCommands", d.instantCommands),
             screenshotLongEdge = prefs.getInt("screenshotLongEdge", d.screenshotLongEdge).coerceIn(640, 2576),
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
             confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
-            riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!,
+            riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
+            strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),
             handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            speechSettleMs = prefs.getInt("speechSettleMs", d.speechSettleMs).coerceIn(0, 2000),
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
         )
@@ -155,6 +197,13 @@ class SettingsStore(context: Context) {
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     private companion object {
+        /** The word list earlier versions saved as their default, which stopped before every send. */
+        private val LEGACY_RISKY_TERMS = (
+            listOf("send", "post", "publish", "reply all", "share", "pay", "buy", "order", "purchase", "checkout", "check out",
+                "subscribe", "donate", "book now", "confirm payment", "transfer", "withdraw",
+                "delete", "remove", "erase", "uninstall", "factory reset", "clear data", "submit")
+            ).joinToString("\n")
+
         fun slot(provider: Provider) = when (provider) {
             Provider.ANTHROPIC -> "anthropic_api_key"
             Provider.OPENROUTER -> "openrouter_api_key"

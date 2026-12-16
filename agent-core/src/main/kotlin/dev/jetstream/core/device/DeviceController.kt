@@ -3,6 +3,7 @@ package dev.jetstream.core.device
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.screen.Size
+import kotlinx.coroutines.delay
 
 class Screenshot(val jpeg: ByteArray, val imageSize: Size, val displaySize: Size)
 
@@ -51,4 +52,22 @@ interface DeviceController {
 
     /** Package of the app in the foreground, or null when unknown. */
     suspend fun currentPackage(): String?
+
+    /** Starts the settings screen that answers the intent action [action]. False when nothing does. */
+    suspend fun openSettings(action: String): Boolean = false
+
+    /** Asks the clock app to start a countdown without showing its own screen. False when no app takes it. */
+    suspend fun setTimer(seconds: Int, label: String): Boolean = false
+
+    /** Asks the clock app to set an alarm for the next [hour]:[minute], 24-hour. False when no app takes it. */
+    suspend fun setAlarm(hour: Int, minute: Int, label: String): Boolean = false
+
+    /** Opens a link in whichever app handles it. False when none does. */
+    suspend fun openUrl(url: String): Boolean = false
+
+    /**
+     * Returns once the screen has stopped changing for [quietMs], or after [maxMs] at the latest.
+     * A controller that cannot tell waits the whole of [maxMs].
+     */
+    suspend fun awaitIdle(quietMs: Long, maxMs: Long) = delay(maxMs)
 }

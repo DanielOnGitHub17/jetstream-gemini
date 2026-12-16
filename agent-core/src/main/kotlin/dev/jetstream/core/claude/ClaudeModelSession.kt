@@ -37,6 +37,7 @@ import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.agent.ModelTurn
 import dev.jetstream.core.agent.Part
 import dev.jetstream.core.agent.Provider
+import dev.jetstream.core.agent.ReplyTiming
 import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.SystemPrompt
 import dev.jetstream.core.agent.Usage
@@ -63,20 +64,30 @@ class ClaudeModelSession(
 
     private var history: List<BetaMessageParam> = emptyList()
 
+    @Volatile
+    private var firstByteAt = 0L
+
     override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
         val params = request(turn)
+        val started = System.nanoTime()
+        warm = warmKey(config) to started
+        firstByteAt = 0
         val (message, cost) = try {
             runInterruptible(Dispatchers.IO) { stream(params, onText) }
         } catch (e: AnthropicException) {
             currentCoroutineContext().ensureActive()
             throw ClaudeErrors.toModelException(e, config.provider)
         }
+        val timing = ReplyTiming(
+            firstByteMs = if (firstByteAt == 0L) 0 else (firstByteAt - started) / 1_000_000,
+            totalMs = (System.nanoTime() - started) / 1_000_000,
+        )
         val stop = stopKind(message)
         if (stop == StopKind.REFUSAL || stop == StopKind.MAX_TOKENS) {
-            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message), usage(message, cost))
+            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message), usage(message, cost), timing)
         }
         history = params.toBuilder().addMessage(message).build().messages()
-        return ModelTurn(text(message), toolCalls(message), stop, usage = usage(message, cost))
+        return ModelTurn(text(message), toolCalls(message), stop, usage = usage(message, cost), timing = timing)
     }
 
     private fun usage(message: BetaMessage, cost: Double?): Usage = message.usage().let {
@@ -101,6 +112,7 @@ class ClaudeModelSession(
         var cost: Double? = null
         client.beta().messages().createStreaming(params).use { response ->
             response.stream().forEach { event ->
+                if (firstByteAt == 0L) firstByteAt = System.nanoTime()
                 accumulator.accumulate(event)
                 event.contentBlockDelta().ifPresent { delta ->
                     delta.delta().text().ifPresent { onText(it.text()) }
@@ -125,7 +137,15 @@ class ClaudeModelSession(
         val builder = MessageCreateParams.builder()
             .model(config.model)
             .maxTokens(if (config.provider == Provider.OPENROUTER) OPENROUTER_MAX_TOKENS else MAX_TOKENS)
-            .systemOfBetaTextBlockParams(listOf(BetaTextBlockParam.builder().text(SystemPrompt.TEXT).build()))
+            // Its own breakpoint, so a new task reads the tools and instructions from cache instead of paying for them again.
+            .systemOfBetaTextBlockParams(
+                listOf(
+                    BetaTextBlockParam.builder()
+                        .text(SystemPrompt.text(config.strictApprovals))
+                        .cacheControl(BetaCacheControlEphemeral.builder().build())
+                        .build()
+                )
+            )
             .cacheControl(BetaCacheControlEphemeral.builder().build())
             .outputConfig(BetaOutputConfig.builder().effort(effort(config.effort)).build())
             .messages(history)
@@ -137,6 +157,11 @@ class ClaudeModelSession(
         }
         if (direct && config.fastMode && config.model in AgentConfig.FAST_MODE_MODELS) {
             builder.speed(MessageCreateParams.Speed.FAST)
+        }
+        if (direct && config.quickThinking) {
+            AgentConfig.THINKING_OFF[config.model]?.let {
+                builder.putAdditionalBodyProperty("thinking", JsonValue.from(mapOf("type" to it)))
+            }
         }
         return builder.build()
     }
@@ -179,13 +204,50 @@ class ClaudeModelSession(
         /** The SDK adds /v1/messages to this. */
         const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
-        fun create(apiKey: String, config: AgentConfig): ClaudeModelSession {
-            val client = when (config.provider) {
+        private var shared: Triple<String, Provider, AnthropicClient>? = null
+
+        /** One client per key, so every conversation reuses the connection that is already open. */
+        @Synchronized
+        private fun client(apiKey: String, provider: Provider): AnthropicClient {
+            shared?.let { (key, forProvider, client) -> if (key == apiKey && forProvider == provider) return client }
+            val builder = when (provider) {
                 Provider.ANTHROPIC -> AnthropicOkHttpClient.builder().apiKey(apiKey)
                 Provider.OPENROUTER -> openRouter(AnthropicOkHttpClient.builder(), apiKey)
             }
-            return ClaudeModelSession(client.build(), config)
+            return builder.build().also { shared = Triple(apiKey, provider, it) }
         }
+
+        fun create(apiKey: String, config: AgentConfig): ClaudeModelSession = ClaudeModelSession(client(apiKey, config.provider), config)
+
+        @Volatile
+        private var warm: Pair<String, Long>? = null
+
+        private fun warmKey(config: AgentConfig) = "${config.provider}/${config.model}/${config.strictApprovals}"
+
+        /**
+         * Sends the tools and instructions ahead of the first request, with a one-token reply. That
+         * opens the connection and puts the fixed part of the prompt in the cache, so the request
+         * that follows starts answering sooner. Skipped while both are still warm from recent use.
+         */
+        suspend fun warm(apiKey: String, config: AgentConfig) {
+            if (config.provider != Provider.ANTHROPIC) return
+            val key = warmKey(config)
+            warm?.let { (warmed, at) -> if (warmed == key && System.nanoTime() - at < WARM_FOR_NANOS) return }
+            warm = key to System.nanoTime()
+            try {
+                runInterruptible(Dispatchers.IO) {
+                    val session = ClaudeModelSession(client(apiKey, config.provider), config)
+                    val request = session.request(UserTurn(parts = listOf(Part.Text(".")))).toBuilder().maxTokens(1).build()
+                    session.client.beta().messages().create(request)
+                }
+            } catch (e: AnthropicException) {
+                // The request that follows will report whatever is wrong.
+                warm = null
+            }
+        }
+
+        /** The cache keeps an entry for five minutes after its last use. */
+        private const val WARM_FOR_NANOS = 240_000_000_000L
 
         /** OpenRouter takes its key as a bearer token, and uses the title to label the app on its side. */
         fun openRouter(builder: AnthropicOkHttpClient.Builder, apiKey: String): AnthropicOkHttpClient.Builder =
@@ -212,7 +274,7 @@ internal object ClaudeContent {
         return BetaTool.builder()
             .name(spec.name)
             .description(spec.description)
-            .strict(true)
+            .strict(spec.strict)
             .inputSchema(
                 BetaTool.InputSchema.builder()
                     .properties(propertiesBuilder.build())

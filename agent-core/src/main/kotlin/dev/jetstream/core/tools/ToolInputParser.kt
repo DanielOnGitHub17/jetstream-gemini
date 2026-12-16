@@ -2,6 +2,7 @@ package dev.jetstream.core.tools
 
 import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
+import dev.jetstream.core.device.SettingsPage
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.screen.Size
 
@@ -59,6 +60,34 @@ class ToolInputParser(private val image: Size) {
             ToolCatalog.SCREENSHOT -> AgentAction.TakeScreenshot
             ToolCatalog.ASK_USER -> AgentAction.AskUser(input.string("question", 500))
             ToolCatalog.UPDATE_PLAN -> AgentAction.UpdatePlan(planItems(input.list("items", 1, ToolCatalog.MAX_PLAN_ITEMS)))
+            ToolCatalog.TAP_TEXT -> AgentAction.TapText(input.string("text", MAX_LABEL), input.long("nth", 1, 20).toInt())
+            ToolCatalog.SET_TOGGLE -> AgentAction.SetToggle(input.string("label", MAX_LABEL), input.boolean("on"))
+            ToolCatalog.OPEN_SETTINGS -> {
+                val page = input.string("page", 32)
+                AgentAction.OpenSettings(
+                    SettingsPage.of(page) ?: throw InvalidInput("page must be one of ${ToolCatalog.SETTINGS_PAGES.joinToString()}")
+                )
+            }
+            ToolCatalog.SCROLL_TO_TEXT -> {
+                val direction = input.string("direction", 8)
+                if (direction != "down" && direction != "up") throw InvalidInput("direction must be down or up")
+                AgentAction.ScrollToText(input.string("text", MAX_LABEL), direction == "down")
+            }
+            ToolCatalog.FINISH -> AgentAction.Finish(input.string("message", 500))
+            ToolCatalog.SET_TIMER ->
+                AgentAction.SetTimer(input.long("seconds", 1, 86_400).toInt(), input.string("label", MAX_LABEL, allowEmpty = true))
+            ToolCatalog.SET_ALARM -> AgentAction.SetAlarm(
+                input.long("hour", 0, 23).toInt(),
+                input.long("minute", 0, 59).toInt(),
+                input.string("label", MAX_LABEL, allowEmpty = true),
+            )
+            ToolCatalog.OPEN_URL -> {
+                val url = input.string("url", 2000).trim()
+                if (ToolCatalog.URL_SCHEMES.none { url.startsWith("$it:", ignoreCase = true) }) {
+                    throw InvalidInput("url must start with one of ${ToolCatalog.URL_SCHEMES.joinToString { "$it:" }}")
+                }
+                AgentAction.OpenUrl(url)
+            }
             else -> throw InvalidInput("unknown tool \"${call.name}\"")
         }
         input.rejectUnknown()
@@ -156,5 +185,6 @@ class ToolInputParser(private val image: Size) {
         const val MAX_TEXT = 4000
         const val MAX_POINTS = 50
         const val MAX_PLAN_TITLE = 80
+        const val MAX_LABEL = 120
     }
 }

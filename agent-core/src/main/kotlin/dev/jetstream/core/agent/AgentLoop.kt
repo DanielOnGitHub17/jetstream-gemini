@@ -10,13 +10,13 @@ import dev.jetstream.core.screen.Size
 import dev.jetstream.core.tools.AgentAction
 import dev.jetstream.core.tools.ParseResult
 import dev.jetstream.core.tools.ToolCall
+import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.tools.ToolInputParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -49,6 +49,7 @@ sealed interface AgentEvent {
     /** The next step is being held back because the user has started to say something. */
     data object HeldForSpeech : AgentEvent
     data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
+    data class StepTimed(val timing: StepTiming) : AgentEvent
 }
 
 /** What [AgentLoop.heard] did with an utterance. */
@@ -88,6 +89,9 @@ class AgentLoop(
     private var runJob: Job? = null
     private var owed: List<ToolResult> = emptyList()
     private var mapper: CoordinateMapper? = null
+    private var observeMs = 0L
+
+    private fun clock(): Long = System.nanoTime() / 1_000_000
 
     /** Adds a user message to the running task. [spoken] marks it as heard through the microphone mid-task. */
     fun inject(text: String, spoken: Boolean = false) {
@@ -185,6 +189,7 @@ class AgentLoop(
     private suspend fun loop(first: UserTurn): AgentOutcome {
         var turn = first
         var steps = 0
+        var round = 0
         while (true) {
             owed = turn.toolResults
             hold()
@@ -200,6 +205,14 @@ class AgentLoop(
                 continue
             }
             if (!reply.usage.isEmpty) onEvent(AgentEvent.Used(reply.usage))
+            round++
+            val fed = observeMs
+            observeMs = 0
+            fun timed(actMs: Long, settleMs: Long) = onEvent(
+                AgentEvent.StepTimed(
+                    StepTiming(round, fed, reply.timing.firstByteMs, reply.timing.totalMs, actMs, settleMs, reply.toolCalls.map { it.name }, reply.usage)
+                )
+            )
             when (reply.stop) {
                 StopKind.REFUSAL -> return AgentOutcome.Refused(
                     "Claude declined this request" + (reply.stopDetail?.let { " ($it)." } ?: ".")
@@ -209,6 +222,7 @@ class AgentLoop(
             }
 
             if (reply.toolCalls.isEmpty()) {
+                timed(0, 0)
                 val redirect = drainInjected()
                 if (redirect.isEmpty()) return AgentOutcome.Completed(reply.text)
                 turn = UserTurn(parts = redirect + observe())
@@ -216,12 +230,21 @@ class AgentLoop(
             }
 
             steps++
+            val actStart = clock()
             val results = executeAll(reply.toolCalls)
+            val actMs = clock() - actStart
             if (steps >= config.stepCap) {
                 owed = results
+                timed(actMs, 0)
                 return AgentOutcome.StepLimit(steps)
             }
-            delay(config.settleMs)
+            finished(reply.toolCalls, results)?.let {
+                owed = results
+                timed(actMs, 0)
+                return AgentOutcome.Completed(it)
+            }
+            device.awaitIdle(config.quietMs, config.settleMs)
+            timed(actMs, clock() - actStart - actMs)
             val observation = try {
                 observe()
             } catch (e: CancellationException) {
@@ -236,21 +259,34 @@ class AgentLoop(
         }
     }
 
+    /** The closing message when a turn ended with finish and everything before it confirmed its own success. */
+    private fun finished(calls: List<ToolCall>, results: List<ToolResult>): String? {
+        if (calls.lastOrNull()?.name != ToolCatalog.FINISH || results.size != calls.size || injected.isNotEmpty()) return null
+        if (results.any { it.isError } || !confirmsItself(calls.dropLast(1))) return null
+        return (calls.last().input["message"] as? String)?.takeIf { it.isNotBlank() }
+    }
+
     private suspend fun executeAll(calls: List<ToolCall>): List<ToolResult> {
         val results = ArrayList<ToolResult>(calls.size)
         try {
             for ((index, call) in calls.withIndex()) {
-                if (index > 0) delay(BETWEEN_TOOLS_MS)
+                if (index > 0) device.awaitIdle(BETWEEN_TOOLS_QUIET_MS, BETWEEN_TOOLS_MAX_MS)
                 hold()
-                if (injected.isNotEmpty()) {
+                val skip = when {
+                    injected.isNotEmpty() -> SKIPPED_FOR_SPEECH
+                    // The later actions were chosen for a screen the failed one never produced.
+                    results.any { it.isError } && call.name !in RUN_AFTER_FAILURE -> SKIPPED_AFTER_FAILURE
+                    else -> null
+                }
+                if (skip != null) {
                     results += calls.drop(index).map {
                         onEvent(AgentEvent.ToolSkipped(it))
-                        ToolResult(it.id, listOf(Part.Text(SKIPPED_FOR_SPEECH)), isError = true)
+                        ToolResult(it.id, listOf(Part.Text(skip)), isError = true)
                     }
                     break
                 }
                 onEvent(AgentEvent.ToolStarted(call))
-                val outcome = executeOne(call)
+                val outcome = if (call.name == ToolCatalog.FINISH && !mayFinish(calls, results)) NOT_FINISHED else executeOne(call)
                 onEvent(AgentEvent.ToolFinished(call, outcome))
                 results += ToolResult(call.id, listOf(Part.Text(outcome.message)), outcome.isError)
             }
@@ -262,6 +298,14 @@ class AgentLoop(
         }
         return results
     }
+
+    private fun mayFinish(calls: List<ToolCall>, soFar: List<ToolResult>): Boolean =
+        calls.last().name == ToolCatalog.FINISH && soFar.size == calls.size - 1 && soFar.none { it.isError } &&
+            confirmsItself(calls.dropLast(1))
+
+    /** A turn that did nothing but tick its own checklist has confirmed nothing. */
+    private fun confirmsItself(calls: List<ToolCall>): Boolean =
+        calls.all { it.name in SELF_CONFIRMING } && calls.any { it.name != ToolCatalog.UPDATE_PLAN }
 
     private suspend fun executeOne(call: ToolCall): ToolOutcome {
         val size = mapper?.image ?: ScreenshotSizer.targetSize(device.displaySize(), config.screenshotLongEdge)
@@ -281,6 +325,11 @@ class AgentLoop(
 
     /** One screenshot plus the element list, or a notice when a protected app is in front. */
     private suspend fun observe(): List<Part> {
+        val start = clock()
+        return look().also { observeMs += clock() - start }
+    }
+
+    private suspend fun look(): List<Part> {
         val pkg = device.currentPackage()
         if (policy.isBlocked(pkg)) {
             mapper = null
@@ -321,7 +370,20 @@ class AgentLoop(
     private fun withoutImages(result: ToolResult) = result.copy(parts = result.parts.filterIsInstance<Part.Text>())
 
     companion object {
-        private const val BETWEEN_TOOLS_MS = 150L
+        private const val BETWEEN_TOOLS_QUIET_MS = 120L
+        private const val BETWEEN_TOOLS_MAX_MS = 400L
+        private val SELF_CONFIRMING = setOf(
+            ToolCatalog.OPEN_APP, ToolCatalog.OPEN_SETTINGS, ToolCatalog.SET_TOGGLE, ToolCatalog.SET_TIMER,
+            ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY,
+            ToolCatalog.WAIT, ToolCatalog.UPDATE_PLAN,
+        )
+        private val RUN_AFTER_FAILURE = setOf(ToolCatalog.UPDATE_PLAN, ToolCatalog.FINISH)
+        const val SKIPPED_AFTER_FAILURE =
+            "Not run: an earlier action in this turn failed, so the screen is not the one this was chosen for. Look, then decide again."
+        private val NOT_FINISHED = ToolOutcome(
+            "Not finished. finish only ends a turn whose other actions all succeeded and confirm their own result. " +
+                "Look at the screen: if the request is fully done, say so in a sentence without calling a tool; if not, carry on."
+        )
         private const val TYPED_PREFIX = "The user says: "
         const val SPOKEN_PREFIX = "The user said aloud while you were working: "
         const val SKIPPED_FOR_SPEECH =

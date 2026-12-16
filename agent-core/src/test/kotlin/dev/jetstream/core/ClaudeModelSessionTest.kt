@@ -99,6 +99,23 @@ class ClaudeModelSessionTest {
         ).joinToString("\n")
 
     @Test
+    fun `the fixed part of the prompt has its own cache breakpoint, and thinking is turned down where the model allows`() = runBlocking {
+        repeat(4) { responses += 200 to sse("end_turn", textBlock("Hi")) }
+        val turn = UserTurn(parts = listOf(Part.Text("hello")))
+        session(AgentConfig(model = "claude-haiku-5-5")).send(turn)
+        session(AgentConfig(model = "claude-sonnet-5-5")).send(turn)
+        session(AgentConfig(model = "claude-fable-5-2")).send(turn)
+        session(AgentConfig(model = "claude-haiku-5-5", quickThinking = false)).send(turn)
+
+        assertEquals("ephemeral", requests[0]["system"][0]["cache_control"]["type"].asText())
+        assertEquals("disabled", requests[0]["thinking"]["type"].asText())
+        assertEquals("between_tools", requests[1]["thinking"]["type"].asText())
+        assertEquals(1, requests[1]["thinking"].size(), "between_tools takes no other field")
+        assertFalse(requests[2].has("thinking"), "this model always thinks")
+        assertFalse(requests[3].has("thinking"))
+    }
+
+    @Test
     fun `request carries the model, strict tools, caching, effort and the refusal fallback`() = runBlocking {
         responses += 200 to sse("end_turn", textBlock("Hi"))
         session(AgentConfig(effort = Effort.LOW)).send(UserTurn(parts = listOf(Part.Text("hello"), Part.Image(byteArrayOf(1, 2)))))
@@ -117,9 +134,9 @@ class ClaudeModelSessionTest {
         assertTrue("untrusted" in body["system"][0]["text"].asText())
 
         val tools = body["tools"]
-        assertEquals(14, tools.size())
+        assertEquals(22, tools.size())
         tools.forEach { tool ->
-            assertTrue(tool["strict"].asBoolean(), tool["name"].asText())
+            assertEquals(tool["name"].asText() !in setOf("wait", "screenshot"), tool["strict"].asBoolean(), tool["name"].asText())
             assertEquals("object", tool["input_schema"]["type"].asText())
             assertFalse(tool["input_schema"]["additionalProperties"].asBoolean(true))
             assertEquals(tool["input_schema"]["properties"].size(), tool["input_schema"]["required"].size())
@@ -149,7 +166,7 @@ class ClaudeModelSessionTest {
         assertEquals("", betaHeaders.single())
         assertEquals("low", body["output_config"]["effort"].asText())
         assertEquals("ephemeral", body["cache_control"]["type"].asText())
-        assertEquals(14, body["tools"].size())
+        assertEquals(22, body["tools"].size())
         assertEquals(0.0125, reply.usage.costUsd)
     }
 

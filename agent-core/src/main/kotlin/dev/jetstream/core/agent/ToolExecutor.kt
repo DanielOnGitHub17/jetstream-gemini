@@ -4,8 +4,12 @@ import dev.jetstream.core.device.AppMatcher
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.device.GlobalAction
 import dev.jetstream.core.device.SetTextResult
+import dev.jetstream.core.device.SettingsPage
+import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.gesture.Gestures
+import dev.jetstream.core.gesture.Point
 import dev.jetstream.core.gesture.Stroke
 import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.RiskyTarget
@@ -62,6 +66,21 @@ class ToolExecutor(
                 else ToolOutcome("The user answered: $answer")
             }
             is AgentAction.UpdatePlan -> ToolOutcome("Plan shown to the user.")
+            is AgentAction.TapText -> tapText(action)
+            is AgentAction.SetToggle -> setToggle(action)
+            is AgentAction.OpenSettings -> openSettings(action.page)
+            is AgentAction.ScrollToText -> scrollToText(action)
+            is AgentAction.Finish -> ToolOutcome("Finished.")
+            is AgentAction.SetTimer ->
+                if (device.setTimer(action.seconds, action.label)) ToolOutcome("Timer started for ${action.seconds} seconds.")
+                else ToolOutcome("No clock app on this device takes a timer directly. Open the clock app and set it there.", isError = true)
+            is AgentAction.SetAlarm ->
+                if (device.setAlarm(action.hour, action.minute, action.label)) {
+                    ToolOutcome("Alarm set for %02d:%02d.".format(action.hour, action.minute))
+                } else ToolOutcome("No clock app on this device takes an alarm directly. Open the clock app and set it there.", isError = true)
+            is AgentAction.OpenUrl ->
+                if (device.openUrl(action.url)) ToolOutcome("Opened the link.")
+                else ToolOutcome("No app on this device opens that link.", isError = true)
         }
     }
 
@@ -69,7 +88,8 @@ class ToolExecutor(
     private suspend fun blockedReason(action: AgentAction): String? {
         val allowedAnywhere = when (action) {
             is AgentAction.Wait, is AgentAction.AskUser, is AgentAction.OpenApp, is AgentAction.UpdatePlan,
-            AgentAction.TakeScreenshot -> true
+            is AgentAction.OpenSettings, is AgentAction.Finish, is AgentAction.SetTimer, is AgentAction.SetAlarm,
+            is AgentAction.OpenUrl, AgentAction.TakeScreenshot -> true
             is AgentAction.PressKey -> action.key == Key.HOME || action.key == Key.BACK || action.key == Key.RECENTS
             else -> false
         }
@@ -90,9 +110,101 @@ class ToolExecutor(
             is AgentAction.TypeText -> if (action.submit) gate.submitTarget(device.uiTree()) else null
             is AgentAction.PressKey -> if (action.key == Key.ENTER) gate.submitTarget(device.uiTree()) else null
             else -> null
-        } ?: return null
-        return if (confirm(target)) null
+        }
+        return refusal(target)
+    }
+
+    private suspend fun refusal(target: RiskyTarget?): String? =
+        if (target == null || confirm(target)) null
         else "The user did not allow this: \"${target.label}\" was not activated. Do not try it again unless they ask; tell them it is theirs to do."
+
+    /** A page that was just asked for may still be sliding in, so a control that is missing gets a few more looks. */
+    private suspend fun <T : Any> lookFor(find: (List<UiElement>) -> T?): Pair<T?, List<UiElement>> {
+        var tree = device.uiTree()
+        repeat(LOOKS) {
+            find(tree)?.let { return it to tree }
+            delay(LOOK_AGAIN_MS)
+            tree = device.uiTree()
+        }
+        return find(tree) to tree
+    }
+
+    private suspend fun tapOn(element: UiElement, tree: List<UiElement>): String? {
+        val at = Point(element.bounds.centerX, element.bounds.centerY)
+        refusal(riskGate?.targetAt(at, tree))?.let { return it }
+        return if (device.dispatch(Gestures.tap(at))) null else "The system did not perform the tap."
+    }
+
+    private suspend fun tapText(action: AgentAction.TapText): ToolOutcome {
+        val (target, tree) = lookFor { ScreenFinder.labelled(it, action.text).getOrNull(action.nth - 1) }
+        target ?: return ToolOutcome(
+            "Nothing on screen is labelled \"${action.text}\"" + (if (action.nth > 1) " ${action.nth} times" else "") +
+                ". Labels on this screen: ${ScreenFinder.summary(tree)}.",
+            isError = true,
+        )
+        tapOn(target, tree)?.let { return ToolOutcome(it, isError = true) }
+        return ToolOutcome("Tapped \"${ScreenFinder.normal(target.text).take(60)}\".")
+    }
+
+    private suspend fun setToggle(action: AgentAction.SetToggle): ToolOutcome {
+        val wanted = if (action.on) "on" else "off"
+        val (control, tree) = lookFor { ScreenFinder.toggle(it, action.label) }
+        control ?: return ToolOutcome(
+            "No switch labelled \"${action.label}\" is on this screen. Labels here: ${ScreenFinder.summary(tree)}.",
+            isError = true,
+        )
+        if (control.checked == action.on) return ToolOutcome("${action.label} is already $wanted. Nothing was changed.")
+        if (!control.enabled) return ToolOutcome("The ${action.label} switch is disabled and cannot be changed here.", isError = true)
+        tapOn(control, tree)?.let { return ToolOutcome(it, isError = true) }
+        repeat(LOOKS) {
+            delay(LOOK_AGAIN_MS)
+            if (ScreenFinder.toggle(device.uiTree(), action.label)?.checked == action.on) {
+                return ToolOutcome("${action.label} is now $wanted.")
+            }
+        }
+        return ToolOutcome(
+            "Tapped the ${action.label} switch, but it does not read $wanted yet. Look at the screen: it may be asking something.",
+            isError = true,
+        )
+    }
+
+    private suspend fun openSettings(page: SettingsPage): ToolOutcome {
+        val before = ScreenFinder.signature(device.uiTree())
+        if (!device.openSettings(page.action)) {
+            return ToolOutcome(
+                "This device has no direct way to the ${page.label} settings page. Use open_settings with page main, then search or browse.",
+                isError = true,
+            )
+        }
+        repeat(PAGE_POLLS) {
+            delay(PAGE_POLL_MS)
+            if (ScreenFinder.signature(device.uiTree()) != before) return ToolOutcome("Opened ${page.label} settings.")
+        }
+        return ToolOutcome("Asked for ${page.label} settings, but the screen has not changed. Check the next screenshot.", isError = true)
+    }
+
+    private suspend fun scrollToText(action: AgentAction.ScrollToText): ToolOutcome {
+        fun found(tree: List<UiElement>) = ScreenFinder.labelled(tree, action.text).firstOrNull()
+        var tree = lookFor(::found).second
+        repeat(MAX_SCROLLS) {
+            found(tree)?.let { return ToolOutcome("\"${ScreenFinder.normal(it.text).take(60)}\" is on screen.") }
+            val display = device.displaySize()
+            val area = tree.filter { it.scrollable }.maxByOrNull { it.bounds.width * it.bounds.height }?.bounds
+                ?: Bounds(0f, 0f, display.width.toFloat(), display.height.toFloat())
+            val near = area.top + area.height * (if (action.down) 0.75f else 0.25f)
+            val far = area.top + area.height * (if (action.down) 0.25f else 0.75f)
+            if (!device.dispatch(Gestures.swipe(Point(area.centerX, near), Point(area.centerX, far), SCROLL_MS))) {
+                return ToolOutcome("The system did not perform the scroll.", isError = true)
+            }
+            device.awaitIdle(QUIET_MS, SETTLE_MS)
+            val next = device.uiTree()
+            if (ScreenFinder.signature(next) == ScreenFinder.signature(tree)) {
+                return ToolOutcome("Reached the end of the list without finding \"${action.text}\".", isError = true)
+            }
+            tree = next
+        }
+        found(tree)?.let { return ToolOutcome("\"${ScreenFinder.normal(it.text).take(60)}\" is on screen.") }
+        return ToolOutcome("Scrolled $MAX_SCROLLS times without finding \"${action.text}\".", isError = true)
     }
 
     private suspend fun gesture(mapper: CoordinateMapper?, build: (CoordinateMapper) -> Gesture): ToolOutcome {
@@ -107,7 +219,7 @@ class ToolExecutor(
     }
 
     private suspend fun typeText(action: AgentAction.TypeText): ToolOutcome {
-        val focused = device.uiTree().filter { it.focused && (it.editable || it.password) }
+        val focused = lookFor { tree -> tree.filter { it.focused && (it.editable || it.password) }.ifEmpty { null } }.first.orEmpty()
         if (focused.any { it.password }) return PASSWORD_REFUSAL
         return when (device.setText(action.text, action.replace)) {
             SetTextResult.PASSWORD_FIELD -> PASSWORD_REFUSAL
@@ -173,6 +285,14 @@ class ToolExecutor(
         const val FOREGROUND_POLLS = 12
         const val FOREGROUND_POLL_MS = 250L
         const val SETTLED_POLLS = 3
+        const val LOOKS = 8
+        const val LOOK_AGAIN_MS = 150L
+        const val PAGE_POLLS = 30
+        const val PAGE_POLL_MS = 100L
+        const val QUIET_MS = 200L
+        const val SETTLE_MS = 1200L
+        const val MAX_SCROLLS = 8
+        const val SCROLL_MS = 250L
 
         val PASSWORD_REFUSAL = ToolOutcome(
             "Refused: the focused field is a password field. JetStream never types passwords; " +

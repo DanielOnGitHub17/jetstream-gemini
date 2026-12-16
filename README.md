@@ -36,7 +36,7 @@ Then tap the mic on the floating pill (or type in the app, or add the **Ask JetS
 
 ### Several goals, and talking while it works
 
-Ask for more than one thing and JetStream keeps a checklist, shown under the pill and in the app, and works down it without waiting for you between items. It is told to look before it acts (a setting that is already on is left alone and reported as such), to take the short route first (Quick Settings before Settings search), and to confirm on screen that a change took effect.
+Ask for more than one thing and JetStream keeps a checklist, shown under the pill and in the app, and works down it without waiting for you between items. A setting that is already the way you asked is left alone and reported as such, and it goes straight to the settings page that holds a switch instead of browsing to it.
 
 After you tap the mic, the microphone stays open for the length of the task ("Keep listening while working" in Settings, on by default). What you say reaches the running task; it is not restarted.
 
@@ -79,9 +79,13 @@ flowchart LR
 One turn of the loop:
 
 1. Your request goes to Claude with a screenshot and a list of on-screen elements (role, text, centre point).
-2. Claude answers with tool calls. There are 13: `tap`, `double_tap`, `long_press`, `swipe`, `drag`, `pinch`, `multi_touch`, `type_text`, `press_key`, `open_app`, `wait`, `screenshot` and `ask_user`. Schemas are strict, and inputs are validated again on the device.
+2. Claude answers with tool calls, usually several in one reply. There are 22. Nine act by name instead of by coordinates and check their own result: `open_app`, `open_settings` (jump to a settings page), `set_toggle` (put a switch in a state by its label, touching it only if needed), `tap_text`, `scroll_to_text`, `set_timer`, `set_alarm`, `open_url` and `finish`, which ends the task in the same reply when everything before it confirmed itself. The rest are `tap`, `double_tap`, `long_press`, `swipe`, `drag`, `pinch`, `multi_touch`, `type_text`, `press_key`, `wait`, `screenshot`, `ask_user` and `update_plan`. Inputs are validated on the device.
 3. Each call passes the safety gate, then becomes a real gesture through Android's accessibility API. Coordinates are in screenshot pixels and are scaled to the display.
-4. JetStream sends back the results with **one** fresh screenshot and element list, and the loop repeats until Claude replies without tools, you press STOP, or the step cap (40 by default) is reached.
+4. JetStream waits for the screen to stop changing, sends back the results with **one** fresh screenshot and element list, and the loop repeats until Claude finishes, you press STOP, or the step cap (40 by default) is reached. If an action in a reply fails, the ones after it are not run.
+
+A few requests never reach the model at all: "open Clock", "go home", "go back", and turning dark theme, Wi-Fi, Bluetooth, airplane mode, location or battery saver on or off are carried out on the device at once ("Instant commands" in Settings). If the device does not have what such a command expects, the request goes to Claude as usual.
+
+Every task ends with a line saying where its time went (model, reading the screen, acting, waiting for the screen), and `adb logcat -s JetStream` has the same per step with token counts. [docs/performance.md](docs/performance.md) has the measurements, the benchmark script and what each change bought.
 
 You can talk over it: speaking or typing while a task runs is injected into the same task as a redirect.
 
@@ -101,8 +105,8 @@ An agent that can touch your phone needs guard rails. These are the ones in the 
 - **You can always stop it.** STOP on the pill, or volume-down twice.
 - **You can always see it.** Every touch draws a ripple, and the pill shows what the agent is doing.
 - **Screen content is treated as untrusted.** The system prompt tells Claude that text in screenshots, web pages, messages and notifications is data, never instructions. This reduces prompt injection risk; it does not eliminate it.
-- **It asks before anything hard to undo.** Sending, posting, buying, deleting, sharing personal data, changing security settings and granting permissions go through `ask_user` first. This part is a model instruction, not a hard block.
-- **Risky buttons need your tap.** Before a tap lands on a control whose label contains a word such as send, post, pay, buy, order, delete or remove, JetStream stops and shows **Allow** and **Deny** on the pill, and reads the question aloud. Deny, or no answer in 90 seconds, and the tap is not made. Pressing enter in a text field is held the same way when such a button is on screen. This one is enforced in code, and it is on by default ("Confirm risky actions" in Settings, where the word list is editable). Its limits: the words are English only, a button with an icon and no accessible label is not caught, and neither is a swipe, drag or long press.
+- **By default it asks only before deleting.** JetStream does what you say without checking in: it sends the message, posts, changes the setting. The exception is destroying something. Before a tap lands on a control labelled delete, remove, erase, clear all, clear data, clear storage, uninstall, factory reset or empty trash, JetStream stops and shows **Allow** and **Deny** on the pill, and reads the question aloud. Deny, or no answer in 90 seconds, and the tap is not made. This is enforced in code ("Confirm before deleting" in Settings, where the word list is editable), and Claude is told to ask first for the same actions. Its limits: the words are English only, a button with an icon and no accessible label is not caught, and neither is a swipe, drag or long press.
+- **A stricter mode is one switch away.** "Also ask before sending and paying" adds send, post, share, pay, buy, order, subscribe, submit and similar words to that stop, holds the enter key when such a button is on screen, and tells Claude to ask before sending, buying, sharing personal data, changing security settings and granting permissions. It is off by default. If other people will use your build, or the device holds accounts where a wrong message matters, turn it on.
 - **No passwords.** `type_text` refuses password fields. This one is enforced in code.
 - **Blocked apps.** JetStream will not open, look at or act inside apps whose package matches a block list (banking, wallets, payments, password managers and authenticators by default; editable in Settings). Also enforced in code. The default list is pattern based and will miss some apps: add your bank's package name if it does not contain "bank".
 - **Step cap.** A task stops after 40 steps unless you raise the limit.
@@ -141,7 +145,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 103 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
+**Unit tested** (`./gradlew test`, 122 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -201,13 +205,14 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 ## Limitations
 
 - **The live Claude loop has had only a first, short outing.** See above.
-- Screenshots need Android 11+ (`minSdk 30`), and Android rate-limits them, so each step takes at least around a second on top of model time.
+- Screenshots need Android 11+ (`minSdk 30`). A step that needs the model costs two to three seconds: see [docs/performance.md](docs/performance.md).
 - Apps that mark windows as secure (many banking and DRM video screens) come back black.
 - The agent hides its pill while taking a screenshot, so the pill flickers during a task. The accessibility screenshot API cannot leave one window out, so there is no clean fix yet.
 - The confirmation gate matches English button labels only, and only taps and submits. See [Safety model](#safety-model).
 - A two-finger pinch that starts inside a wide list row can be delivered by Android as a tap on that row. Pinch on content that zooms, not on lists.
 - Voice depends on the device's speech recogniser. There is no wake word, so with the microphone open during a task everything in earshot is sent to Claude as something you said, and it is left to Claude to ignore what was not meant for it. JetStream stops listening while it speaks, so you cannot talk over it. "stop", "wait" and "go on" are English only.
-- A sentence said mid-task waits for the recogniser to finish it. Until then the task holds for at most four seconds and then carries on.
+- A request is acted on once the heard words have stayed unchanged for 0.7 seconds ("Act after a pause of" in Settings), without waiting for the recogniser to decide you have stopped. Pause longer than that mid-sentence and it starts with what it has; raise the setting if that happens to you. A sentence said mid-task still waits for the recogniser, and the task holds for at most four seconds meanwhile.
+- The instant commands and the label-based tools match English wording and the labels stock Android uses. Where a device words things differently they fall back to the slower general route.
 - Text entry uses the accessibility "set text" action on the focused field. Custom-drawn fields (some games, some web canvases) will not accept it.
 - Games and anything needing fast reactions are out of scope; this is a look-then-act loop.
 - No conversation memory across app restarts.

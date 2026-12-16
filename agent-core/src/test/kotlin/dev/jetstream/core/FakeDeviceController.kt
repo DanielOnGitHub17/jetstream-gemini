@@ -69,6 +69,34 @@ class FakeDeviceController(
         return true
     }
 
+    var settingsPages = true
+    var onSettings: (String) -> Unit = {}
+
+    override suspend fun openSettings(action: String): Boolean {
+        log += "settings:$action"
+        if (settingsPages) onSettings(action)
+        return settingsPages
+    }
+
+    override suspend fun awaitIdle(quietMs: Long, maxMs: Long) = Unit
+
+    var clockApp = true
+
+    override suspend fun setTimer(seconds: Int, label: String): Boolean {
+        log += "timer:$seconds:$label"
+        return clockApp
+    }
+
+    override suspend fun setAlarm(hour: Int, minute: Int, label: String): Boolean {
+        log += "alarm:$hour:$minute:$label"
+        return clockApp
+    }
+
+    override suspend fun openUrl(url: String): Boolean {
+        log += "url:$url"
+        return true
+    }
+
     override suspend fun currentPackage(): String? {
         if (launching != null && --launchPolls <= 0) {
             foreground = launching

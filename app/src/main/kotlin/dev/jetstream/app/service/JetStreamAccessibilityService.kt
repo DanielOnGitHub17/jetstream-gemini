@@ -2,6 +2,8 @@ package dev.jetstream.app.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.net.Uri
+import android.provider.AlarmClock
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -21,6 +23,7 @@ import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.screen.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -32,6 +35,9 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
     private val tree = UiTreeReader(this)
     private val capture = ScreenCapture(this)
     private var lastVolumeDown = 0L
+
+    @Volatile
+    private var lastScreenChange = 0L
     private var apps: List<AppInfo> = emptyList()
     private var appsLoadedAt = 0L
 
@@ -45,6 +51,8 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         overlay = OverlayController(this, onMic = runtime::micPressed, onStop = runtime::stop, onConfirm = runtime::answerConfirmation)
         overlay.attach()
         instance.value = this
+        // The first request of a process is slow for reasons a later one is not, so get it over with now.
+        runtime.warmUp()
         Log.i(TAG, "accessibility service connected")
     }
 
@@ -55,7 +63,48 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Only the time matters: [awaitIdle] treats a pause in these as the screen having come to rest. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.packageName != packageName) lastScreenChange = SystemClock.uptimeMillis()
+    }
+
+    override suspend fun awaitIdle(quietMs: Long, maxMs: Long) {
+        val started = SystemClock.uptimeMillis()
+        while (true) {
+            val now = SystemClock.uptimeMillis()
+            val quietFor = now - maxOf(lastScreenChange, started)
+            if (quietFor >= quietMs || now - started >= maxMs) return
+            delay(minOf(quietMs - quietFor, maxMs - (now - started)).coerceAtLeast(10))
+        }
+    }
+
+    override suspend fun openSettings(action: String): Boolean =
+        start(Intent(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
+
+    override suspend fun setTimer(seconds: Int, label: String): Boolean = start(
+        Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+    )
+
+    override suspend fun setAlarm(hour: Int, minute: Int, label: String): Boolean = start(
+        Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+    )
+
+    override suspend fun openUrl(url: String): Boolean = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    private fun start(intent: Intent): Boolean = try {
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "nothing on this device handles ${intent.action}", e)
+        false
+    }
 
     override fun onInterrupt() = Unit
 

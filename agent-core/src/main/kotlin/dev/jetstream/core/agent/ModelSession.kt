@@ -14,13 +14,35 @@ data class UserTurn(val toolResults: List<ToolResult> = emptyList(), val parts: 
 
 enum class StopKind { END_TURN, TOOL_USE, MAX_TOKENS, REFUSAL, OTHER }
 
+/** How long a reply took: [firstByteMs] until the model started answering, [totalMs] until it finished. */
+data class ReplyTiming(val firstByteMs: Long = 0, val totalMs: Long = 0)
+
 data class ModelTurn(
     val text: String,
     val toolCalls: List<ToolCall>,
     val stop: StopKind,
     val stopDetail: String? = null,
     val usage: Usage = Usage(),
+    val timing: ReplyTiming = ReplyTiming(),
 )
+
+/**
+ * Where the time of one round trip went, in milliseconds. [observeMs] is the screenshot and
+ * element list that fed the request, [actMs] the actions the reply asked for, [settleMs] the
+ * wait for the screen to come to rest afterwards.
+ */
+data class StepTiming(
+    val step: Int,
+    val observeMs: Long,
+    val firstByteMs: Long,
+    val replyMs: Long,
+    val actMs: Long,
+    val settleMs: Long,
+    val tools: List<String>,
+    val usage: Usage,
+) {
+    val totalMs: Long get() = observeMs + replyMs + actMs + settleMs
+}
 
 enum class ModelErrorKind { AUTH, PERMISSION, RATE_LIMIT, OVERLOADED, NETWORK, BAD_REQUEST, SERVER, UNKNOWN }
 
