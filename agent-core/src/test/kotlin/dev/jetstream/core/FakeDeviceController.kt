@@ -24,6 +24,9 @@ class FakeDeviceController(
     var screenshots = 0
     var setTextResult = SetTextResult.OK
     var onDispatch: suspend () -> Unit = {}
+    var launchPolls = 0
+    var launchesAs: String? = null
+    private var launching: String? = null
 
     override suspend fun displaySize(): Size = display
 
@@ -60,9 +63,17 @@ class FakeDeviceController(
 
     override suspend fun openApp(packageName: String): Boolean {
         log += "open:$packageName"
-        foreground = packageName
+        if (launchPolls < 0) return true
+        val shown = launchesAs ?: packageName
+        if (launchPolls == 0) foreground = shown else launching = shown
         return true
     }
 
-    override suspend fun currentPackage(): String? = foreground
+    override suspend fun currentPackage(): String? {
+        if (launching != null && --launchPolls <= 0) {
+            foreground = launching
+            launching = null
+        }
+        return foreground
+    }
 }

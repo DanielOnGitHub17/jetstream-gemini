@@ -3,10 +3,15 @@ package dev.jetstream.app.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.os.SystemClock
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.gesture.Point
 import dev.jetstream.core.gesture.Stroke
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /** Turns core gestures into framework gestures, including press-hold-then-move as a continued stroke. */
@@ -20,7 +25,19 @@ class GestureDispatcher(private val service: AccessibilityService) {
         val holds = held.map { stroke ->
             GestureDescription.StrokeDescription(pointPath(stroke.points.first()), stroke.startMs, stroke.holdMs, true)
         }
+        val pressedAt = SystemClock.uptimeMillis()
         if (!dispatch(holds)) return false
+        // The system reports a stationary continued stroke as finished almost at once, with the
+        // finger still down, so the rest of the hold has to be waited out here.
+        val longestHold = held.maxOf { it.startMs + it.holdMs }
+        try {
+            delay(longestHold - (SystemClock.uptimeMillis() - pressedAt))
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                dispatch(held.mapIndexed { i, stroke -> holds[i].continueStroke(pointPath(stroke.points.first()), 0, 1, false) })
+            }
+            throw e
+        }
         val moves = held.mapIndexed { i, stroke ->
             holds[i].continueStroke(path(stroke.points), 0, stroke.durationMs, false)
         }

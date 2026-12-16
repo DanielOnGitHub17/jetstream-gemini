@@ -114,6 +114,28 @@ class ToolExecutorTest {
     }
 
     @Test
+    fun `open app waits for a slow launch to reach the foreground`() = runTest {
+        device.launchPolls = 5
+        assertEquals("Opened YouTube.", executor.execute(AgentAction.OpenApp("youtube"), mapper).message)
+        assertEquals("com.google.android.youtube", device.foreground)
+    }
+
+    @Test
+    fun `open app accepts an app that comes up under another package`() = runTest {
+        device.launchesAs = "com.google.android.apps.youtube.tv"
+        assertEquals("Opened YouTube.", executor.execute(AgentAction.OpenApp("youtube"), mapper).message)
+    }
+
+    @Test
+    fun `open app says so when the app never comes to the front`() = runTest {
+        device.launchPolls = -1
+        val outcome = executor.execute(AgentAction.OpenApp("youtube"), mapper)
+        assertFalse(outcome.isError)
+        assertTrue("not in front yet" in outcome.message)
+        assertEquals("com.android.launcher", device.foreground)
+    }
+
+    @Test
     fun `ask user returns the answer, and no answer is an error`() = runTest {
         assertEquals("The user answered: yes", executor.execute(AgentAction.AskUser("Send?"), mapper).message)
         answer = null

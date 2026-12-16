@@ -163,7 +163,7 @@ fun SettingsScreen(
                 if (onSelfTest != null) {
                     Card {
                         Title("Debug")
-                        Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, tap, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
+                        Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
                         FilledTonalButton(onClick = onSelfTest) { Text("Run device self-test") }
                     }
                 }

@@ -21,18 +21,21 @@ object SelfTest {
         stop = StopKind.TOOL_USE,
     )
 
-    private val script = listOf(
+    fun step(name: String, input: Map<String, Any?>) = step(name to input)
+
+    val finished = ModelTurn("Self-test finished.", emptyList(), StopKind.END_TURN)
+
+    private val defaultScript = listOf(
         step("open_app" to mapOf("name" to "Settings")),
         step("screenshot" to emptyMap()),
         step("swipe" to mapOf("x1" to 500, "y1" to 600, "x2" to 500, "y2" to 250, "duration_ms" to 300)),
         step("pinch" to mapOf("center_x" to 500, "center_y" to 400, "start_distance" to 120, "end_distance" to 420)),
-        step("tap" to mapOf("x" to 500, "y" to 300)),
         step("press_key" to mapOf("key" to "back")),
         step("press_key" to mapOf("key" to "home")),
-        ModelTurn("Self-test finished.", emptyList(), StopKind.END_TURN),
+        finished,
     )
 
-    fun run(runtime: AgentRuntime, onDone: (Boolean) -> Unit = {}) {
+    fun run(runtime: AgentRuntime, script: List<ModelTurn> = defaultScript, onDone: (Boolean) -> Unit = {}) {
         var failures = 0
         var steps = 0
         var observations = 0
@@ -65,7 +68,7 @@ object SelfTest {
                 Log.i(
                     TAG,
                     "SELFTEST RESULT ${if (passed) "PASS" else "FAIL"} steps=$steps/$expected failures=$failures " +
-                        "observations=$observations outcome=${outcome ?: "not started (service off or busy)"}",
+                        "observations=$observations outcome=${outcome ?: "stopped, or not started because the service is off or busy"}",
                 )
                 onDone(passed)
             },

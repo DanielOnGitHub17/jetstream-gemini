@@ -170,6 +170,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             var outcome: AgentOutcome? = null
             try {
                 outcome = agent.run(request)
+                Log.i(TAG, "task ended: ${outcome::class.simpleName}" + ((outcome as? AgentOutcome.Failed)?.let { ", ${it.message}" } ?: ""))
                 val spoken = report(outcome)
                 mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
                 if (settings.settings.value.speakReplies) voiceOut.speak(spoken)

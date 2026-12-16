@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import dev.jetstream.app.BuildConfig
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.overlay.OverlayController
 import dev.jetstream.core.device.AppInfo
@@ -23,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 
 class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
     private val gestures = GestureDispatcher(this)
@@ -58,7 +61,10 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastVolumeDown < DOUBLE_PRESS_MS) (application as JetStreamApp).runtime.stop()
+            if (now - lastVolumeDown < DOUBLE_PRESS_MS) {
+                Log.i(TAG, "volume-down pressed twice: stopping")
+                (application as JetStreamApp).runtime.stop()
+            }
             lastVolumeDown = now
         }
         return false
@@ -70,10 +76,30 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
     }
 
     override suspend fun screenshot(target: Size, jpegQuality: Int): Screenshot = withContext(Dispatchers.Main) {
-        overlay.hiddenDuring { capture.capture(target, jpegQuality) }
+        val started = SystemClock.uptimeMillis()
+        val shot = overlay.hiddenDuring { capture.capture(target, jpegQuality) }
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "screenshot took ${SystemClock.uptimeMillis() - started} ms, ${shot.jpeg.size} bytes")
+            dumpForDebugging(shot)
+        }
+        shot
     }
 
-    override suspend fun uiTree(): List<UiElement> = withContext(Dispatchers.Default) { tree.read() }
+    /** Debug builds keep the latest screenshot where `adb pull` can reach it, to check what the model sees. */
+    private suspend fun dumpForDebugging(shot: Screenshot) = withContext(Dispatchers.IO) {
+        try {
+            getExternalFilesDir(null)?.let { File(it, "last-screenshot.jpg").writeBytes(shot.jpeg) }
+        } catch (e: IOException) {
+            Log.w(TAG, "could not save the debug screenshot", e)
+        }
+    }
+
+    override suspend fun uiTree(): List<UiElement> = withContext(Dispatchers.Default) {
+        val started = SystemClock.uptimeMillis()
+        tree.read().also {
+            if (BuildConfig.DEBUG) Log.d(TAG, "ui tree took ${SystemClock.uptimeMillis() - started} ms, ${it.size} elements")
+        }
+    }
 
     override suspend fun dispatch(gesture: Gesture): Boolean = withContext(Dispatchers.Main) {
         overlay.showTouches(gesture)
