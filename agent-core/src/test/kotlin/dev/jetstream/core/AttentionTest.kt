@@ -299,6 +299,22 @@ class AttentionTest {
     }
 
     @Test
+    fun `an objection or a wish for quiet in any wording acts by what the sorter says it means`() = runTest {
+        val attention = attention(
+            Judge(
+                "why are you doing that" to SpeechKind.OBJECTION, "can you not talk" to SpeechKind.QUIET,
+                "hold on, let me get my shoes" to SpeechKind.IGNORE, "hey hey hey" to SpeechKind.UNSURE, "maybe the blue one" to SpeechKind.UNSURE,
+            ),
+        )
+        assertEquals(Hearing.Pause, attention.hear("why are you doing that", working))
+        assertEquals(Hearing.Quiet, attention.hear("can you not talk", working))
+        assertEquals(Hearing.Ignore, attention.hear("hold on, let me get my shoes", working))
+        // No verdict: what opens like a protest pauses, the rest goes to the task marked as doubtful.
+        assertEquals(Hearing.Pause, attention.hear("hey hey hey", working))
+        assertEquals(Hearing.Add("maybe the blue one", sure = false), attention.hear("maybe the blue one", working))
+    }
+
+    @Test
     fun `a question takes an answer and not the talk around it`() = runTest {
         val attention = attention(
             Judge(

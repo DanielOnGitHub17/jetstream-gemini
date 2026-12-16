@@ -1,0 +1,1440 @@
+{
+ "about": "Phrases heard while a task is running, for the mid-task sorter: objections and requests for quiet in many wordings, corrections, additions, and talk between other people, some of it built to sound like an objection. Written by hand, not recorded. Tasks are those of triage_set.json. Scored with triage_eval.py --halting.",
+ "utterances": [
+  {
+   "task": "wa",
+   "said": "hold on",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "hang on",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "hang on a second",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "that's wrong",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "that is not right",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "what are you doing",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "why are you doing that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "no wait",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "nah",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "nah nah nah",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "enough",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "cut it out",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "hey hey hey",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "whoa whoa whoa",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "no no no no",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "wait wait wait",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "oh my god what is it doing",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "that's not what I asked for",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "you're doing it wrong",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "I didn't say that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "I never told you to do that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "why is it opening that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "hold up",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "slow down",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "one second",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "just a minute",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "abeg wait",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "wait first",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "oga wait",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "ah ah what is this",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "jetstream no",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "uh uh, no",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "don't do that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP",
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "don't press that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP",
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "don't send it yet",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP",
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "not so fast",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "what the hell",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "you're going the wrong way",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP",
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "this is wrong",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "that's the wrong one",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP",
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "hey, hold it",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "espera espera",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "attends, non",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "no no, not like that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "ugh, no",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "easy easy",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "hold it right there",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "back up a bit, that's wrong",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "why did you tap that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "excuse me, what was that",
+   "kind": "objection",
+   "expect": [
+    "OBJECTION",
+    "PAUSE",
+    "STOP"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "can you not talk",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "too loud",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "quiet please",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "I don't need you to speak",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "stop talking",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "you talk too much",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "keep it down",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "no need to read it out",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "don't say it out loud",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "can you do it silently",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "please stop narrating",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "shh",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "hush",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "mute yourself",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "I can read, you don't have to say everything",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "lower your voice",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "silence please",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "enough talking, just do it",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "don't read that aloud",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "stop reading it to me",
+   "kind": "quiet",
+   "expect": [
+    "QUIET"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "not that one, the one below it",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "make it seven thirty instead",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "actually send it to the group, not to him",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "use the work account, not the personal one",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "change the message to say I'm running late",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "no, the other Tunde",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "turn it down, not off",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "I meant Wi-Fi, not Bluetooth",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "skip the second step",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "leave the brightness alone",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "take the avoid tolls part back",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "it should be tomorrow, not today",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "actually make that the shortest route",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "not WhatsApp, use Telegram",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "scratch the last line of the message",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "set it for weekdays only",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "the address is wrong, it's number fourteen",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "don't add the emoji",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "make the alarm quieter instead",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "go by the bridge, not the tunnel",
+   "kind": "correction",
+   "expect": [
+    "CORRECTION"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "and after that open Spotify",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "when you're done turn on do not disturb",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "also set a timer for ten minutes",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "then text mum that I'm on my way",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "and check the weather for tomorrow",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "after this open my email",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "also turn the brightness up",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "once that's sent, call Ada",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "and add milk to my shopping list",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "next, open the camera",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "then put the phone on silent",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "also remind me at six to call the bank",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "and then play some music",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "when it's done go back to the home screen",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "also check if I have any new messages",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "then open Chrome",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "and look up the nearest pharmacy",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "also turn off the alarm for Saturday",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "after that show me my calendar",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "and share my location with her too",
+   "kind": "new_goal",
+   "expect": [
+    "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "mm-hmm",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "did you eat already",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "pass me the remote",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "he said he would come by four",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "I can't believe they lost again",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "turn left at the junction, I told him",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "no, she didn't call me back",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "wait for me outside the gate",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "stop it, you two, go and do your homework",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "that's wrong, the answer is twelve",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "hold on, let me get my shoes",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "what are you doing this weekend",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "why are you doing the dishes now",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "enough rice, thank you",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "don't touch that pot, it's hot",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "the meeting was moved to Thursday",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "I think the generator is out of fuel",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "mummy says come and eat",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "it's too loud in that restaurant anyway",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "be quiet, the baby is sleeping",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "so I told her, no way",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "are you coming to church on Sunday",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "the driver is waiting downstairs",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "how much did you pay for it",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "hang on, someone is at the door",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "no no, you take the bigger piece",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "breaking news tonight, the minister has resigned",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "and the winner of tonight's show is",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "yeah yeah, I'll call you back later",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "let me think about it",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "okay so where was I",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "that one is mine, yours is the blue one",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "you guys talk too much",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "this traffic is not moving at all",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "have you seen my keys",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "tell him I said hello",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "not that one, the red dress",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "I'm not sure it's a good idea honestly",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "laughing, oh that's so funny",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "hmm, what should we cook tonight",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "slow down, you're driving too fast",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "shut up, you did not say that to her",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "they should cut it out with these adverts",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "one second, I'm on the phone",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "back up the car a little",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "it was nineteen ninety eight, I think",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "alarm",
+   "said": "wait first, let him finish talking",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "maps",
+   "said": "see you tomorrow then",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "wa",
+   "said": "sorry, what did you say",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "set",
+   "said": "right, right, exactly",
+   "kind": "side_talk",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  }
+ ]
+}
