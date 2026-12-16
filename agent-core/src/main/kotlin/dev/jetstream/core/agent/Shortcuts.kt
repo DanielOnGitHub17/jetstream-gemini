@@ -31,39 +31,50 @@ sealed interface Expected {
 data class SavedStep(val call: ToolCall, val expected: Expected)
 
 /**
+ * [app] is what was in front when the request was made, because the same words can mean something
+ * else in another app. [strict] is true when the model had been told to ask before sending or paying.
  * [end] is the screen the run finished on, or null when every closing action confirmed its own result.
  * [proven] is false when the run only led somewhere, so that the model has to check what is there:
  * it may have found things already as the user wanted them, which need not be so the next time.
  */
-data class SavedRun(val request: String, val steps: List<SavedStep>, val end: Expected.Screen?, val proven: Boolean)
+data class SavedRun(
+    val request: String, val app: String?, val strict: Boolean,
+    val steps: List<SavedStep>, val end: Expected.Screen?, val proven: Boolean,
+)
 
 /**
  * The runs that can be repeated without the model, by request. It holds text the user typed or said
  * and the labels of what was tapped, so [persist] must keep it on the device and out of backups.
  */
 class Shortcuts(saved: String? = null, private val persist: (String?) -> Unit = {}) {
-    private val runs = LinkedHashMap<String, SavedRun>()
+    private val runs = LinkedHashMap<Pair<String, String?>, SavedRun>()
     private val size: MutableStateFlow<Int>
 
     init {
-        saved?.let(ShortcutJson::read)?.forEach { runs[it.request] = it }
+        saved?.let(ShortcutJson::read)?.forEach { runs[it.request to it.app] = it }
         size = MutableStateFlow(runs.size)
     }
 
     val count: StateFlow<Int> get() = size
 
-    fun find(request: String): SavedRun? = runs[LocalCommands.plain(request)]
+    /** The run saved for [request] made from [app]. With [strict] on, one that was learned without it does not count. */
+    fun find(request: String, app: String?, strict: Boolean): SavedRun? =
+        runs[LocalCommands.plain(request) to app]?.takeIf { it.strict || !strict }
 
     fun save(run: SavedRun) {
-        val key = LocalCommands.plain(run.request)
+        val plain = run.copy(request = LocalCommands.plain(run.request))
+        val key = plain.request to plain.app
         runs.remove(key)
-        runs[key] = run.copy(request = key)
+        runs[key] = plain
         while (runs.size > MAX_RUNS) runs.remove(runs.keys.first())
         changed()
     }
 
-    /** True when there was one to forget. */
-    fun forget(request: String): Boolean = (runs.remove(LocalCommands.plain(request)) != null).also { if (it) changed() }
+    /** Forgets [request] in every app it was made from. True when there was one to forget. */
+    fun forget(request: String): Boolean {
+        val plain = LocalCommands.plain(request)
+        return runs.keys.removeAll { it.first == plain }.also { if (it) changed() }
+    }
 
     fun clear() {
         runs.clear()
@@ -89,6 +100,8 @@ private object ShortcutJson {
         mapOf("version" to VERSION, "runs" to runs.map { run ->
             mapOf(
                 "request" to run.request,
+                "app" to run.app,
+                "strict" to run.strict,
                 "steps" to run.steps.map {
                     mapOf("tool" to it.call.name, "input" to it.call.input, "expected" to expected(it.expected))
                 },
@@ -104,6 +117,8 @@ private object ShortcutJson {
         else maps(root["runs"]).map { run ->
             SavedRun(
                 run["request"] as String,
+                run["app"] as String?,
+                run["strict"] as Boolean,
                 maps(run["steps"]).mapIndexed { i, step ->
                     SavedStep(ToolCall("saved-$i", step["tool"] as String, map(step["input"])), expected(map(step["expected"])))
                 },

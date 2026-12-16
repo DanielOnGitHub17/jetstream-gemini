@@ -419,24 +419,24 @@ class ShortcutsTest {
             assertTrue(notes().single().let { it.startsWith("not saved") && why in it }, "$request: ${notes()}")
         }
         val on = arrayOf(turn(settings("display")), turn(toggle("Dark theme", true)))
-        refused("asked a question", "make it dark", turn(call("ask_user", "question" to "Dark theme?")), *on, says("Done."))
+        refused("asked a question", "make the display dark", turn(call("ask_user", "question" to "Dark theme?")), *on, says("Done."))
         refused("asks for an answer", "what is the theme", *on, says("Dark."))
         refused("depends on when", "turn on dark theme for tonight", *on, says("Done."))
-        refused("reports a number", "go dark", *on, says("Done. 42 GB are free."))
+        refused("reports a number", "turn on the dark look", *on, says("Done. 42 GB are free."))
         refused("only opened things", "turn on do not disturb", turn(settings("do_not_disturb")), says("Do Not Disturb is on."))
         refused("no action", "turn on dark theme at once", says("Dark theme is on."))
         refused("not in the request", "search settings for something", turn(settings("main"), label("Search settings")), turn(type("wallpaper")), says("Done."))
-        refused("not one the request names", "wake me at 5", turn(call("set_timer", "seconds" to 4980, "label" to ""), finish("Done.")))
-        refused("not repeated", "alarm please", turn(call("set_alarm", "hour" to 7, "minute" to 0, "label" to "")), says("Done."))
-        refused("changed nothing", "tap the schedules", turn(settings("main"), label("Modes"), label("Do Not Disturb")), turn(label("Schedules")), says("Done."))
+        refused("not one the request names", "set a timer until 5", turn(call("set_timer", "seconds" to 4980, "label" to ""), finish("Done.")))
+        refused("not repeated", "set my usual alarm", turn(call("set_alarm", "hour" to 7, "minute" to 0, "label" to "")), says("Done."))
+        refused("changed nothing", "open the schedules", turn(settings("main"), label("Modes"), label("Do Not Disturb")), turn(label("Schedules")), says("Done."))
         refused(
-            "checklist", "dark theme and bluetooth",
+            "checklist", "turn on dark theme and bluetooth",
             turn(settings("display"), toggle("Dark theme", true)),
             turn(call("update_plan", "items" to listOf(mapOf("title" to "Bluetooth", "status" to "failed")))),
-            says("Dark theme is on, Bluetooth failed."),
+            says("Dark theme is on."),
         )
         device.page = SettingsDevice.Page.LOGIN
-        Model(listOf(*on, says("Done."))).also { loop(it).run("log in and go dark") }
+        Model(listOf(*on, says("Done."))).also { loop(it).run("open the login and turn on dark theme") }
         assertEquals(0, shortcuts.count.value)
         assertTrue("password" in notes().last())
     }
@@ -451,20 +451,6 @@ class ShortcutsTest {
         loop.run("turn on dark theme")
         assertEquals(0, shortcuts.count.value)
         assertEquals(listOf("not saved: the user said more while it ran"), notes())
-    }
-
-    @Test
-    fun `what a short request means is taken from the conversation, not from a shortcut`() = runTest {
-        val request = "turn it on"
-        ask(request, turn(settings("display"), toggle("Dark theme", true), finish("Dark theme is on.")))
-        assertEquals(1, shortcuts.count.value)
-        startAgain()
-        val model = Model(listOf(says("Which one?"), says("Bluetooth is on.")))
-        val loop = loop(model)
-        loop.run("is bluetooth on?")
-        loop.run(request)
-        assertEquals(2, model.requests)
-        assertTrue(device.log.isEmpty())
     }
 
     @Test
@@ -545,10 +531,11 @@ class ShortcutsTest {
 
     @Test
     fun `complaints are told from ordinary requests`() {
-        for (said in listOf("No, the other one", "that's wrong", "That didn't work", "it doesn't work", "not what I asked for", "undo that", "try again")) {
+        for (said in listOf("No, the other one", "that's wrong", "That didn't work", "it doesn't work", "not what I asked for", "undo that", "try again",
+            "it's still off", "that’s not it", "you turned it off", "that was the other one", "nothing changed")) {
             assertTrue(ShortcutRules.isComplaint(said), said)
         }
-        for (said in listOf("turn on do not disturb", "open notes", "go to my work calendar", "turn it off again")) {
+        for (said in listOf("turn on do not disturb", "open notes", "go to my work calendar", "turn it off again", "that's great, thanks", "it worked")) {
             assertFalse(ShortcutRules.isComplaint(said), said)
         }
     }
@@ -559,9 +546,12 @@ class ShortcutsTest {
         device.page = SettingsDevice.Page.NOTES
         ask(request, turn(label("Empty bin")), turn(label("Discard")), says("The bin is empty."))
         startAgain()
-        val model = ask(request, says("I can't see your notes."))
+        device.page = SettingsDevice.Page.NOTES
+        device.banner = "Storage is nearly full"
+        val model = ask(request, says("There is a banner in the way."))
         assertEquals(1, model.requests)
-        assertFalse("worked for the same request" in model.text(1))
+        assertFalse("repeated these steps" in model.text(1))
+        assertTrue(device.log.isEmpty())
         assertEquals(1, shortcuts.count.value)
     }
 
@@ -583,7 +573,7 @@ class ShortcutsTest {
         }
         shortcuts.clear()
         assertNull(stored)
-        assertNull(shortcuts.find(dndOn))
+        assertNull(shortcuts.find(dndOn, "com.android.launcher", strict = false))
     }
 
     @Test
@@ -623,6 +613,7 @@ class ShortcutsTest {
     @Test
     fun `a request repeated while its page is still open makes no request`() = runTest {
         val request = "turn on dark theme at the display page"
+        device.page = SettingsDevice.Page.MAIN
         ask(request, turn(settings("display"), toggle("Dark theme", true), finish("Dark theme is on.")))
         device.dark = false
         assertEquals(SettingsDevice.Page.DISPLAY, device.page)

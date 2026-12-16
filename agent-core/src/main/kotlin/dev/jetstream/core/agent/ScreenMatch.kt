@@ -103,44 +103,87 @@ internal enum class Need {
     }
 }
 
-/** Describes screens in a form that can be stored and compared without keeping what was on them. */
-internal class ScreenMatch(private val device: DeviceController, private val policy: SafetyPolicy, private val jpegQuality: Int) {
+/** What a touch did, as far as the element list shows it. */
+internal enum class Change {
+    NONE,
 
-    /** What [action] relied on when it found [tree] in [app]. Null when the screen says too little to be recognised again. */
-    suspend fun expected(action: AgentAction, app: String?, tree: List<UiElement>, patch: Patch?): Expected? = when (Need.of(action)) {
+    /** Only numbers moved, as with a plus button: how often to press depends on where they started. */
+    NUMBERS,
+    ON_THE_PAGE, ANOTHER_PAGE,
+}
+
+/**
+ * Describes screens in a form that can be stored and compared without keeping what was on them.
+ *
+ * Clocks, percentages and counts move on their own, so digits are left out, with two exceptions.
+ * On the row about to be touched they may be what tells it from its neighbours. And when the
+ * [request] names a number, every number on screen counts.
+ */
+internal class ScreenMatch(
+    private val device: DeviceController, private val policy: SafetyPolicy, private val jpegQuality: Int, request: String,
+) {
+    private val numbersMatter = DIGITS.containsMatchIn(request)
+
+    /**
+     * What [action] relied on when it found [tree] in [app]. [placed] is true when the steps before it
+     * are sure to lead to this page. Null when the screen says too little to be recognised again.
+     */
+    suspend fun expected(action: AgentAction, app: String?, tree: List<UiElement>, patch: Patch?, placed: Boolean): Expected? = when (Need.of(action)) {
         Need.ANYTHING -> Expected.Anything
-        Need.CONTROL -> app?.let {
-            when (action) {
-                is AgentAction.SetToggle -> toggleName(tree, action.label)?.let { name -> Expected.InApp(app, digest(name)) }
-                else -> Expected.InApp(app, null)
-            }
-        }
-        Need.SCREEN -> screen(app, tree, (action as? AgentAction.TapText)?.let { ScreenFinder.labelled(tree, it.text).getOrNull(it.nth - 1) ?: return null }, null)
+        Need.CONTROL -> if (placed) inApp(action, app, tree) else aimedAt(action, app, tree)
+        Need.SCREEN -> aimedAt(action, app, tree)
         Need.PIXELS -> patch?.let { screen(app, tree, null, it) }
         Need.NOTHING_TO_REPEAT, Need.NEVER -> null
     }
 
-    /**
-     * The whole screen as it is for the user. Digits are left out because clocks, percentages and
-     * counts move on their own, except in [target], the element about to be touched.
-     */
+    private fun inApp(action: AgentAction, app: String?, tree: List<UiElement>): Expected? = when {
+        app == null -> null
+        action is AgentAction.SetToggle -> if (target(action, tree) == null) null else toggleName(tree, action.label)?.let { Expected.InApp(app, digest(it)) }
+        else -> Expected.InApp(app, null)
+    }
+
+    private suspend fun aimedAt(action: AgentAction, app: String?, tree: List<UiElement>): Expected? {
+        val target = target(action, tree)
+        val needsTarget = action is AgentAction.TapText || action is AgentAction.SetToggle
+        return if (needsTarget && target == null) null else screen(app, tree, target, null)
+    }
+
+    /** The element [action] finds by its label, unless that is in a window the user is not using. */
+    private fun target(action: AgentAction?, tree: List<UiElement>): UiElement? = when (action) {
+        is AgentAction.TapText -> ScreenFinder.labelled(tree, action.text).getOrNull(action.nth - 1)
+        is AgentAction.SetToggle -> ScreenFinder.toggle(tree, action.label)
+        else -> null
+    }?.takeIf { it.inUse }
+
+    /** The whole screen as it is for the user, about to be touched at [target] or in the middle of [patch]. */
     suspend fun screen(app: String?, tree: List<UiElement>, target: UiElement?, patch: Patch?): Expected.Screen? {
-        val facts = facts(tree)
-        if (app == null || facts.isEmpty()) return null
+        val shown = shown(tree)
+        if (app == null || shown.isEmpty()) return null
         val display = device.displaySize()
-        val aim = target?.let { fact(it, ScreenFinder.normal(it.text)) }
+        val row = target?.bounds?.centerY ?: patch?.let { (it.at.y * display.height / it.image.height).toFloat() }
+        val facts = shown.map { fact(it, exact = numbersMatter || row != null && row in it.bounds.top..it.bounds.bottom) }
+        val aim = target?.let { fact(it, exact = true) }
         return Expected.Screen(digest((listOf(app, "${display.width}x${display.height}", "$aim") + facts).joinToString("\n")), facts.size, patch)
     }
 
-    /** True when at least half of what was listed is still there, so that something changed on the page and not the page itself. */
-    fun samePage(before: List<UiElement>, after: List<UiElement>): Boolean {
-        val left = facts(after).toMutableList()
-        val most = maxOf(left.size, facts(before).size)
-        return facts(before).count(left::remove) * 2 >= most
+    /** It is still the same page when at least half of what was listed is there as before. */
+    fun change(before: List<UiElement>, after: List<UiElement>): Change {
+        fun kept(exact: Boolean): Int {
+            val left = shown(after).map { fact(it, exact) }.toMutableList()
+            return shown(before).count { left.remove(fact(it, exact)) }
+        }
+        val most = maxOf(shown(before).size, shown(after).size)
+        val kept = kept(exact = false)
+        val keptExactly = kept(exact = true)
+        return when {
+            keptExactly == most -> Change.NONE
+            kept * 2 < most -> Change.ANOTHER_PAGE
+            keptExactly < kept -> Change.NUMBERS
+            else -> Change.ON_THE_PAGE
+        }
     }
 
-    private fun facts(tree: List<UiElement>): List<String> =
-        tree.filter { it.inUse }.ifEmpty { tree }.map { fact(it, ScreenFinder.normal(it.text).replace(DIGITS, "#")) }
+    private fun shown(tree: List<UiElement>): List<UiElement> = tree.filter { it.inUse }.ifEmpty { tree }
 
     suspend fun patch(shot: Screenshot, at: ImagePoint): Patch? {
         val area = Patch.area(shot.imageSize, at)
@@ -169,10 +212,9 @@ internal class ScreenMatch(private val device: DeviceController, private val pol
         val tree = device.uiTree()
         return when (expected) {
             Expected.Anything -> null
-            is Expected.InApp -> "the control or the app is not the same".takeIf { action == null || expected(action, app, tree, null) != expected }
+            is Expected.InApp -> "the control or the app is not the same".takeIf { action == null || inApp(action, app, tree) != expected }
             is Expected.Screen -> {
-                val target = (action as? AgentAction.TapText)?.let { ScreenFinder.labelled(tree, it.text).getOrNull(it.nth - 1) }
-                val now = screen(app, tree, target, null)
+                val now = screen(app, tree, target(action, tree), expected.patch)
                 when {
                     now?.print != expected.print -> "the screen is different (${now?.elements ?: 0} elements, ${expected.elements} expected)"
                     expected.patch != null && !drawnAs(expected.patch) -> "what is drawn at the place to touch is different"
@@ -199,8 +241,9 @@ internal class ScreenMatch(private val device: DeviceController, private val pol
         return ScreenFinder.normal(control.text).ifEmpty { ScreenFinder.labelled(tree, label).firstOrNull()?.let { ScreenFinder.normal(it.text) } }
     }
 
-    private fun fact(e: UiElement, label: String) = listOf(
-        e.role, label, if (e.checkable) "${e.checked}" else "", ScreenFinder.normal(e.state), "${e.enabled}", "${e.editable && e.focused}",
+    private fun fact(e: UiElement, exact: Boolean) = listOf(
+        e.role, ScreenFinder.normal(e.text).let { if (exact) it else it.replace(DIGITS, "#") },
+        if (e.checkable) "${e.checked}" else "", ScreenFinder.normal(e.state), "${e.enabled}", "${e.editable && e.focused}",
     ).joinToString("|")
 
     private fun digest(text: String): String =
@@ -217,9 +260,9 @@ internal class ScreenMatch(private val device: DeviceController, private val pol
 /**
  * Passes everything through and remembers the screen each action found: the element list the
  * executor itself read last before it touched anything. So learning a run costs no extra look at
- * the screen, except before the few actions that act without reading it.
+ * the screen, except before the few actions that act without reading it. A protected app is never read.
  */
-internal class WatchedDevice(private val device: DeviceController) : DeviceController by device {
+internal class WatchedDevice(private val device: DeviceController, private val policy: SafetyPolicy) : DeviceController by device {
     private var read: List<UiElement>? = null
     private var found: List<UiElement>? = null
     private var mustRead = false
@@ -245,8 +288,8 @@ internal class WatchedDevice(private val device: DeviceController) : DeviceContr
 
     private suspend fun <T> touching(worked: (T) -> Boolean, act: suspend () -> T): T {
         if (mustRead && found == null) {
-            found = read ?: device.uiTree()
             if (app == null) app = device.currentPackage()
+            found = read ?: if (policy.isBlocked(app)) null else device.uiTree()
         }
         val before = touched
         // Assumed until it returns: an action that throws may still have done something.
