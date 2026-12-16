@@ -54,7 +54,8 @@ enum class Phase { IDLE, LISTENING, THINKING, ACTING, ASKING }
 
 enum class Speaker { USER, ASSISTANT, SYSTEM }
 
-data class Line(val speaker: Speaker, val text: String)
+/** [essential] lines are shown even when text is hidden: questions, confirmations and errors. */
+data class Line(val speaker: Speaker, val text: String, val essential: Boolean = false)
 
 data class RuntimeState(
     val phase: Phase = Phase.IDLE,
@@ -67,8 +68,24 @@ data class RuntimeState(
     /** True while the microphone is open during a task. */
     val hearing: Boolean = false,
     val paused: Boolean = false,
+    /** False hides what was heard, the replies and the checklist; questions, confirmations and errors still show. */
+    val showText: Boolean = false,
+    /** The last error, kept on the pill until the next task starts. */
+    val alert: String? = null,
 ) {
     val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
+
+    /** What the pill says. With text hidden it names the state and nothing that was said. */
+    val pillText: String
+        get() = when {
+            showText || phase == Phase.ASKING -> status
+            alert != null -> alert
+            paused -> "Paused"
+            busy -> "Working"
+            phase == Phase.LISTENING || hearing -> "Listening"
+            else -> ""
+        }
+
 }
 
 /**
@@ -107,9 +124,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         scope.launch {
             state.collect { s ->
                 JetStreamAccessibilityService.connected.value?.overlay
-                    ?.render(s.status, s.busy, s.phase == Phase.LISTENING || s.hearing, s.confirming != null, s.plan)
+                    ?.render(s.pillText, s.busy, s.phase == Phase.LISTENING || s.hearing, s.confirming != null, if (s.showText) s.plan else emptyList())
             }
         }
+        scope.launch { settings.settings.collect { current -> mutableState.update { it.copy(showText = current.showText) } } }
     }
 
     /** A typed or spoken message: an answer to a pending question, a redirect, or a new task. */
@@ -396,7 +414,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             taskSteps.clear()
             taskStartedAt = SystemClock.elapsedRealtime()
             running = agent
-            mutableState.update { it.copy(plan = emptyList(), paused = false) }
+            mutableState.update { it.copy(plan = emptyList(), paused = false, alert = null) }
             try {
                 outcome = agent.run(request)
                 running = null
@@ -405,7 +423,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 val spoken = report(outcome)
                 reportTiming()
                 reportUsage()
-                mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
+                val problem = spoken.take(120).takeIf { outcome !is AgentOutcome.Completed }
+                mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120), alert = problem) }
                 say(spoken)
                 if (settings.settings.value.handsFree && voiceArmed) listen()
             } catch (e: CancellationException) {
@@ -434,8 +453,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         is AgentOutcome.Completed -> outcome.text.ifBlank { "Done." }.also { if (outcome.text.isBlank()) append(Speaker.ASSISTANT, it) }
         is AgentOutcome.StepLimit ->
             "I stopped after ${outcome.steps} steps. Say continue if you want me to keep going.".also { append(Speaker.SYSTEM, it) }
-        is AgentOutcome.Refused -> outcome.message.also { append(Speaker.SYSTEM, it) }
-        is AgentOutcome.Failed -> outcome.message.also { append(Speaker.SYSTEM, it) }
+        is AgentOutcome.Refused -> outcome.message.also { append(Speaker.SYSTEM, it, essential = true) }
+        is AgentOutcome.Failed -> outcome.message.also { append(Speaker.SYSTEM, it, essential = true) }
     }
 
     private fun handle(event: AgentEvent) {
@@ -554,7 +573,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private suspend fun askUser(questionText: String): String? {
         val answer = CompletableDeferred<String?>()
         question = answer
-        append(Speaker.ASSISTANT, questionText)
+        append(Speaker.ASSISTANT, questionText, essential = true)
         mutableState.update { it.copy(phase = Phase.ASKING, status = questionText) }
         try {
             say(questionText)
@@ -570,7 +589,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val answer = CompletableDeferred<Boolean>()
         confirmation = answer
         val prompt = "Allow JetStream to press \"${target.label}\"?"
-        append(Speaker.ASSISTANT, prompt)
+        append(Speaker.ASSISTANT, prompt, essential = true)
         mutableState.update { it.copy(phase = Phase.ASKING, status = prompt, confirming = prompt) }
         Log.i(TAG, "confirm: waiting for Allow or Deny on \"${target.label}\" (matched \"${target.term}\")")
         try {
@@ -650,16 +669,16 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
-    private fun append(speaker: Speaker, text: String) {
+    private fun append(speaker: Speaker, text: String, essential: Boolean = false) {
         streamingLine = false
-        mutableState.update { it.copy(transcript = (it.transcript + Line(speaker, text)).takeLast(MAX_LINES)) }
+        mutableState.update { it.copy(transcript = (it.transcript + Line(speaker, text, essential)).takeLast(MAX_LINES)) }
     }
 
     private fun setStatus(text: String) = mutableState.update { it.copy(status = text) }
 
     private fun fail(message: String) {
-        append(Speaker.SYSTEM, message)
-        mutableState.update { it.copy(phase = Phase.IDLE, status = message) }
+        append(Speaker.SYSTEM, message, essential = true)
+        mutableState.update { it.copy(phase = Phase.IDLE, status = message, alert = message) }
         scope.launch { say(message) }
     }
 

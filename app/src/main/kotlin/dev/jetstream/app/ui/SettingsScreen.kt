@@ -221,6 +221,12 @@ fun SettingsScreen(
                     Toggle("Speak replies", "Read answers and questions aloud.", settings.speakReplies) { on ->
                         onChange { it.copy(speakReplies = on) }
                     }
+                    Toggle(
+                        "Show text",
+                        "Show what was heard, the replies and the checklist on the pill and in the app. Off, you see only " +
+                            "that it is listening or working, plus questions, confirmations and errors.",
+                        settings.showText,
+                    ) { on -> onChange { it.copy(showText = on) } }
                     Labelled("Act after a pause of", if (settings.speechSettleMs == 0) "the recognizer decides" else "${settings.speechSettleMs} ms")
                     Slider(
                         value = settings.speechSettleMs.toFloat(),

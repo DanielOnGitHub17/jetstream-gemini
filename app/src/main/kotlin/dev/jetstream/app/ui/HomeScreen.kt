@@ -106,8 +106,8 @@ fun HomeScreen(
                 } else if (state.transcript.isEmpty() && checklist.ready) {
                     item { Suggestions(onSend) }
                 }
-                items(state.transcript) { Bubble(it) }
-                if (state.plan.isNotEmpty()) item { PlanCard(state.plan) }
+                items(if (state.showText) state.transcript else state.transcript.filter { it.essential }) { Bubble(it) }
+                if (state.showText && state.plan.isNotEmpty()) item { PlanCard(state.plan) }
             }
         }
     }
