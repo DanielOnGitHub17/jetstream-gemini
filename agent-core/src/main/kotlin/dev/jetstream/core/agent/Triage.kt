@@ -110,6 +110,7 @@ class Triage(private val judge: UtteranceJudge?, private val timeoutMs: Long = 1
             else Verdict(kind, answer, "judge")
         }
 
+        /** During a task the judge gets the task alone, which is what its prompt was measured with. */
         fun describe(scene: Scene, utterance: String): String = buildString {
             when (val moment = scene.moment) {
                 Moment.Idle, is Moment.Confirming -> append("JetStream is idle: no task is running.\n")
@@ -123,14 +124,14 @@ class Triage(private val judge: UtteranceJudge?, private val timeoutMs: Long = 1
                 }
                 is Moment.Asking -> append("JetStream's question: \"").append(moment.question.take(MAX_QUOTE)).append("\"\n")
             }
-            if (scene.recent.isNotEmpty()) {
-                append("Earlier:\n")
+            if (scene.moment !is Moment.Working) {
+                if (scene.recent.isNotEmpty()) append("Earlier:\n")
                 scene.recent.forEach {
                     append("- ").append(it.secondsAgo).append(" s ago, asked \"").append(it.request.take(MAX_QUOTE)).append("\", ended with \"")
                         .append(it.reply.take(MAX_QUOTE)).append("\"\n")
                 }
+                scene.activeSecondsAgo?.let { append("JetStream last said something ").append(it).append(" s ago.\n") }
             }
-            scene.activeSecondsAgo?.let { append("JetStream last said something ").append(it).append(" s ago.\n") }
             append("Heard: \"").append(utterance).append('"')
         }
 
