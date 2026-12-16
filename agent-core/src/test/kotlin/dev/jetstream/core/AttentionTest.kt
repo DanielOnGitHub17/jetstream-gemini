@@ -285,6 +285,20 @@ class AttentionTest {
     }
 
     @Test
+    fun `a bare no pauses a task, be quiet is never a request, and asking after it gets a status`() = runTest {
+        val attention = attention(Judge("not that one" to SpeechKind.CORRECTION, "no problem with that plan" to SpeechKind.IGNORE))
+        for (said in listOf("No no no no no no no", "no", "No, don't!", "oh no wait")) assertEquals(Hearing.Pause, attention.hear(said, working), said)
+        assertEquals(Hearing.Correct("not that one"), attention.hear("not that one", working))
+        assertEquals(Hearing.Ignore, attention.hear("no problem with that plan", working))
+        for (moment in listOf(Moment.Idle, working, asking)) {
+            assertEquals(Hearing.Quiet, attention.hear("Shut up", moment))
+            assertEquals(Hearing.Quiet, attention.hear("okay be quiet please", moment))
+            assertEquals(Hearing.Status, attention.hear("They got you still listening to us but then it's not doing anything", moment))
+            assertEquals(Hearing.Status, attention.hear("are you still listening", moment))
+        }
+    }
+
+    @Test
     fun `a question takes an answer and not the talk around it`() = runTest {
         val attention = attention(
             Judge(
@@ -295,7 +309,7 @@ class AttentionTest {
         assertEquals(Hearing.Answer("the one from work"), attention.hear("the one from work", asking))
         assertEquals(Hearing.Answer("yes"), attention.hear("yes", asking))
         assertEquals(Hearing.Answer("the tall one"), attention.hear("Hey JetStream, the tall one", asking))
-        assertEquals(Hearing.Ignore, attention.hear("pass me the salt", asking))
+        assertEquals(Hearing.Answer("pass me the salt", sure = false), attention.hear("pass me the salt", asking))
         assertEquals(Hearing.Ignore, attention.hear("hmm", asking))
         assertEquals(Hearing.Offer("maybe later"), attention.hear("maybe later", asking))
         assertEquals(Hearing.Stop, attention.hear("forget the whole thing", asking))

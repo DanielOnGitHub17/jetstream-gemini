@@ -44,7 +44,14 @@ sealed class Hearing(val label: String) {
 
     /** It may have been for JetStream: show the words, and act only if the user taps. */
     data class Offer(val text: String) : Hearing("offered")
-    data class Answer(val text: String) : Hearing("answer")
+    /** [sure] is false when the sorter took it for side talk: the one who asked decides whether it answers. */
+    data class Answer(val text: String, val sure: Boolean = true) : Hearing("answer")
+
+    /** "Shut up": stop talking, and stay quiet. Never a request. */
+    data object Quiet : Hearing("be quiet")
+
+    /** "Are you listening?", "you're not doing anything": say what was heard and what it is waiting for. */
+    data object Status : Hearing("status")
     data object Allow : Hearing("allow")
     data object Deny : Hearing("deny")
 
@@ -125,7 +132,9 @@ class Attention(
             stopped()
             return Hearing.Stop
         }
+        if (isQuiet(said)) return Hearing.Quiet
         val before = moment()
+        if (before !is Moment.Confirming && asksAfterIt(said)) return Hearing.Status
         val stopsBefore = stops
         val hearing = if (call != null && said.isEmpty()) called(utterance, before) else coroutineScope {
             val addressed = call?.sure == true || utterance.vouched || clock() < attendUntil
@@ -174,6 +183,8 @@ class Attention(
     }
 
     private suspend fun working(said: String, addressed: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
+        // Pausing for nothing costs a "go on"; pressing on past a "no" can cost a sent message.
+        if (isObjection(said)) return Hearing.Pause
         when (Triage.local(said)) {
             SpeechKind.PAUSE -> return Hearing.Pause
             SpeechKind.RESUME -> return if (voice() == VoiceMatch.DIFFERENT) Hearing.Ignore else Hearing.Resume
@@ -204,7 +215,8 @@ class Attention(
         val stranger = voice() == VoiceMatch.DIFFERENT
         return when (verdict.kind) {
             SpeechKind.STOP -> Hearing.Stop
-            SpeechKind.IGNORE -> Hearing.Ignore
+            // Nothing said while its own question waits is thrown away: whoever asked sees it and may ask again.
+            SpeechKind.IGNORE -> if (stranger) Hearing.Ignore else Hearing.Answer(meant, sure = false)
             SpeechKind.ANSWER -> if (stranger) Hearing.Offer(meant) else Hearing.Answer(meant)
             else -> if (stranger) Hearing.Ignore else Hearing.Offer(meant)
         }
@@ -286,7 +298,7 @@ class Attention(
         }
         Hearing.Stop, Hearing.Pause, Hearing.Resume -> if (now == Moment.Idle) Hearing.Ignore else hearing
         Hearing.Allow, Hearing.Deny, Hearing.TapNeeded -> Hearing.Ignore
-        is Hearing.Reply, Hearing.Ignore, Hearing.Attend -> hearing
+        is Hearing.Reply, Hearing.Ignore, Hearing.Attend, Hearing.Quiet, Hearing.Status -> hearing
     }
 
     private fun Hearing.accepted() = this is Hearing.Start || this is Hearing.Answer || this is Hearing.Correct || this is Hearing.Add || this is Hearing.Reply
@@ -311,6 +323,28 @@ class Attention(
         private val REFUSING = setOf("no", "nope", "don't", "deny", "never", "not")
         private val REFUSING_LAST = setOf("don't", "not")
         private val NEVER_MIND = setOf("never mind", "nevermind", "no never mind", "oh never mind", "forget it")
+
+        private val QUIET = setOf(
+            "shut up", "be quiet", "quiet", "stop talking", "stop speaking", "silence", "hush", "shush", "don't talk", "no talking", "keep quiet", "shut it",
+        )
+        private val OBJECTING = setOf("no", "nope", "don't")
+        private val AROUND_AN_OBJECTION = OBJECTING + setOf("oh", "hey", "please", "wait")
+        private val ASKS_AFTER_IT = Regex(
+            "\\b(?:(?:are|were) you (?:still |even )?(?:listening|there|working|hearing)|can you hear|did you (?:hear|get) (?:me|that)|" +
+                "(?:you're|you are|it's|it is) not (?:doing anything|listening|working|responding))",
+        )
+
+        private fun plain(said: String) = Triage.words(said).removePrefix("okay ").removePrefix("ok ").removePrefix("just ").removeSuffix(" please")
+
+        fun isQuiet(said: String): Boolean = plain(said) in QUIET
+
+        /** "No", "no no no", "no don't": only when it is the whole utterance. "Not that one" says what is wanted, so it goes on as a correction. */
+        fun isObjection(said: String): Boolean {
+            val words = plain(said).split(' ')
+            return words.any { it in OBJECTING } && words.all { it in AROUND_AN_OBJECTION } && words.size <= 8
+        }
+
+        fun asksAfterIt(said: String): Boolean = ASKS_AFTER_IT.containsMatchIn(Triage.words(said))
 
         /** "No, stop, stop everything" as well as the commands in [SpokenCommand]. Stopping for nothing costs little, so this is generous. */
         fun isStop(said: String): Boolean {

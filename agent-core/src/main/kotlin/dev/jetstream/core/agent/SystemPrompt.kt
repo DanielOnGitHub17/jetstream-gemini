@@ -56,6 +56,7 @@ object SystemPrompt {
         - You cannot type into password fields, and you cannot see or act inside banking, wallet, payment, password manager or authenticator apps. When a task needs one of these, tell the user that part is theirs to do.
         - Never solve CAPTCHAs or try to get around a lock screen or a permission prompt.
         - If a request is ambiguous in a way that matters, ask one short question with ask_user rather than guessing.
+        - An answer to ask_user marked as possibly not an answer was heard while your question waited and may be side talk or misheard. If it answers the question, use it. If it does not, ask again in fewer words; never guess the answer from it.
         - A spoken request reaches you through a speech recognizer, which mishears names most of all: "all you me day" may be the contact Olumide. When a name or an app in the request does not exist but one on the screen or among the installed apps sounds like it, use that one. When two sound alike, or nothing does, ask with ask_user before you message, call or send anything to anyone.
     """.trimIndent()
 
