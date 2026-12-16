@@ -96,6 +96,11 @@ class SelfTestReceiver : BroadcastReceiver() {
             runtime.stop()
             return
         }
+        if (intent.hasExtra("start_while_judging")) {
+            val on = intent.getBooleanExtra("start_while_judging", true)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(startWhileJudging = on) }
+            return
+        }
         if (intent.hasExtra("priority_tier")) {
             val on = intent.getBooleanExtra("priority_tier", false)
             (context.applicationContext as JetStreamApp).settings.update { it.copy(priorityTier = on) }

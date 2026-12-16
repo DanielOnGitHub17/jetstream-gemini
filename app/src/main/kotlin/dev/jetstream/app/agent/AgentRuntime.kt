@@ -170,7 +170,9 @@ class AgentRuntime(
 
     /** True while a scripted demo or the self-test runs: those send nothing to any model. */
     private var scripted = false
-    private val attention = Attention(::sorter, { JetStreamAccessibilityService.connected.value?.launchableApps().orEmpty().map { it.label } })
+    private val attention = Attention(
+        ::sorter, { JetStreamAccessibilityService.connected.value?.launchableApps().orEmpty().map { it.label } }, judging = ::sendAhead,
+    )
 
     /** Counts questions and confirmations, so that an answer can be told to belong to this one. */
     private var asks = 0
@@ -274,9 +276,25 @@ class AgentRuntime(
             fail("Add your ${current.provider.label} API key in JetStream first.")
             return
         }
-        val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
+        start(loopFor(device, current, key), message)
+    }
+
+    private fun loopFor(device: DeviceController, current: AppSettings, key: String): AgentLoop =
+        loop?.takeIf { loopSettings == current && loopDevice === device && !it.spoiled }
             ?: newLoop(device, ModelSessions.create(key, current.agentConfig()), current)
-        start(agent, message)
+
+    /**
+     * While the judge decides whether an idle sentence was a request, the model is already asked what to do about it,
+     * so a real request loses no time to the judge. Nothing is done on the screen until the judge says yes; a no
+     * throws the reply away.
+     */
+    private fun sendAhead(said: String) {
+        val current = settings.settings.value
+        val device = JetStreamAccessibilityService.connected.value ?: return
+        if (!current.startWhileJudging || current.engine != Engine.CLAUDE || live != null || task?.isActive == true) return
+        if (current.instantCommands && LocalCommands.parse(said) != null) return
+        val key = settings.apiKey() ?: return
+        loopFor(device, current, key).prepare(said, scope)
     }
 
     /** Tries the request on the device alone, and hands it to the model if that does not work out. */
@@ -409,6 +427,8 @@ class AgentRuntime(
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
         Log.i(TAG, "heard: ${hearing.label}$sorted, voice ${utterance.match?.name?.lowercase() ?: "not checked"}: $words")
         clearSpeech()
+        // Offered words may still be accepted with a tap, and then the reply that is waiting is theirs.
+        if (hearing !is Hearing.Start && hearing !is Hearing.Offer) discardAhead()
         val agent = running
         when (hearing) {
             Hearing.Ignore -> Unit
@@ -461,6 +481,7 @@ class AgentRuntime(
         offerShown = scope.launch {
             delay(OFFER_SHOWN_MS)
             dismissOffer()
+            discardAhead()
         }
     }
 
@@ -469,7 +490,13 @@ class AgentRuntime(
         val text = mutableState.value.offer ?: return
         dismissOffer()
         // A tap on old words must never be read as the answer to a risky press.
-        if (accept && confirmation == null) submit(text)
+        if (accept && confirmation == null) submit(text) else discardAhead()
+    }
+
+    private fun discardAhead() {
+        loop?.discardPrepared()?.let { inTime ->
+            Log.i(TAG, "sent ahead: thrown away, ${if (inTime) "before the model replied" else "after the model replied, so the next request starts a new conversation"}")
+        }
     }
 
     private fun dismissOffer() = mutableState.update { it.copy(offer = null) }
