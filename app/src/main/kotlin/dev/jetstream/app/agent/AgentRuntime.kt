@@ -21,6 +21,7 @@ import dev.jetstream.core.agent.Pricing
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
+import dev.jetstream.core.demo.PlanDemoSession
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
@@ -40,6 +41,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+
+/** [PLAN] is three settings with a spoken correction midway; [SEARCH] is the shorter tour of Settings search. */
+enum class DemoScenario { PLAN, SEARCH }
 
 enum class Phase { IDLE, LISTENING, THINKING, ACTING, ASKING }
 
@@ -88,6 +92,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var running: AgentLoop? = null
     private var duplex: Job? = null
     private val speakingAloud = MutableStateFlow(false)
+    private var demoVoicePending = false
 
     init {
         scope.launch {
@@ -123,7 +128,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
         val current = settings.settings.value
         if (current.engine == Engine.DEMO) {
-            start(demoLoop(device, current), message)
+            demoVoicePending = true
+            start(demoLoop(device, current, PlanDemoSession()), message)
             return
         }
         val key = settings.apiKey()
@@ -136,21 +142,30 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         start(agent, message)
     }
 
-    /** Runs the scripted demo whatever engine is selected. Returns false when it could not start. */
-    fun runDemo(): Boolean {
+    /**
+     * Runs a scripted demo whatever engine is selected. Returns false when it could not start.
+     * With [simulateVoice] the plan demo interrupts itself once through the speech path, since a
+     * demo cannot count on someone talking at the right moment.
+     */
+    fun runDemo(scenario: DemoScenario = DemoScenario.PLAN, simulateVoice: Boolean = true): Boolean {
         val device = JetStreamAccessibilityService.connected.value
         if (device == null) {
             fail("Turn on the JetStream accessibility service first.")
             return false
         }
         if (task?.isActive == true) return false
-        append(Speaker.USER, DemoModelSession.REQUEST)
-        start(demoLoop(device, settings.settings.value), DemoModelSession.REQUEST)
+        val (session, request) = when (scenario) {
+            DemoScenario.PLAN -> PlanDemoSession() to PlanDemoSession.REQUEST
+            DemoScenario.SEARCH -> DemoModelSession() to DemoModelSession.REQUEST
+        }
+        demoVoicePending = scenario == DemoScenario.PLAN && simulateVoice
+        append(Speaker.USER, request)
+        start(demoLoop(device, settings.settings.value, session), request)
         return true
     }
 
-    private fun demoLoop(device: DeviceController, current: AppSettings) =
-        AgentLoop(device, DemoModelSession(), current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle)
+    private fun demoLoop(device: DeviceController, current: AppSettings, session: ModelSession) =
+        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle)
 
     /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
     fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
@@ -373,7 +388,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 Log.i(TAG, "${event.call.name} -> ${if (event.outcome.isError) "error: " else ""}${event.outcome.message}")
             is AgentEvent.Used -> taskUsage += event.usage
             is AgentEvent.PlanUpdated -> showPlan(event.items)
-            AgentEvent.ReplyDiscarded -> dropStreamingLine()
+            AgentEvent.ReplyDiscarded -> {
+                Log.i(TAG, "the user spoke while the reply was on its way: reply discarded, turn sent again with what they said")
+                dropStreamingLine()
+            }
+            AgentEvent.HeldForSpeech -> Log.i(TAG, "holding the next step while the user is speaking")
             is AgentEvent.Paused -> {
                 mutableState.update {
                     it.copy(paused = event.paused, status = if (event.paused) "Paused. Say go on to continue." else "Going on")
@@ -389,6 +408,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val before = state.value.plan.associate { it.title to it.status }
         mutableState.update { it.copy(plan = items) }
         Log.i(TAG, "plan: " + items.joinToString(" | "))
+        if (demoVoicePending && items.getOrNull(1)?.status == PlanStatus.IN_PROGRESS) {
+            demoVoicePending = false
+            scope.launch {
+                delay(DEMO_VOICE_DELAY_MS)
+                append(Speaker.SYSTEM, "Simulated voice, part of the demo:")
+                simulateSpeech(PlanDemoSession.INTERRUPTION, DEMO_VOICE_MS)
+            }
+        }
         items.filter { it.status != before[it.title] }.forEach { item ->
             when (item.status) {
                 PlanStatus.DONE -> append(Speaker.SYSTEM, "✓ ${item.title}")
@@ -492,6 +519,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     private fun appendStreaming(delta: String) {
+        if (delta.isEmpty()) return
         mutableState.update { s ->
             val last = s.transcript.lastOrNull()
             val transcript = if (streamingLine && last?.speaker == Speaker.ASSISTANT) {
@@ -530,6 +558,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val MAX_LINES = 200
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
+        const val DEMO_VOICE_DELAY_MS = 400L
+        const val DEMO_VOICE_MS = 1200L
         val YES_WORDS = setOf("yes", "yeah", "yep", "allow", "allow it", "ok", "okay", "go ahead", "do it", "sure", "confirm")
     }
 }

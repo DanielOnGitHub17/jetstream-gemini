@@ -44,6 +44,8 @@ sealed interface AgentEvent {
     /** The reply that was streaming was thrown away because the user spoke; its text must not be kept. */
     data object ReplyDiscarded : AgentEvent
     data class Paused(val paused: Boolean) : AgentEvent
+    /** The next step is being held back because the user has started to say something. */
+    data object HeldForSpeech : AgentEvent
     data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
 }
 
@@ -152,6 +154,7 @@ class AgentLoop(
         while (true) {
             paused.first { !it }
             if (!speaking.value) return
+            onEvent(AgentEvent.HeldForSpeech)
             if (withTimeoutOrNull(config.speechHoldMs) { speaking.first { !it } } == null) speaking.value = false
             if (!paused.value) return
         }

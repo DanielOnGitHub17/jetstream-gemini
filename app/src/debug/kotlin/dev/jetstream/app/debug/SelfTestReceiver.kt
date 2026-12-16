@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import dev.jetstream.app.JetStreamApp
+import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.core.agent.ElementFormatter
@@ -25,7 +26,8 @@ import java.io.IOException
  * `selftest-script.json` from the app's external files directory instead of the built-in script:
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
  * With `--es say "some request"` it sends that request to the selected engine instead, as if typed.
- * With `--ez demo true` it runs the scripted demo.
+ * With `--ez demo true` it runs the plan demo; `--es scenario search` picks the search demo, and
+ * `--ez voice false` leaves out the plan demo's own simulated interruption so one can be sent by hand.
  * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
  * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
@@ -47,7 +49,8 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         if (intent.getBooleanExtra("demo", false)) {
-            Log.i(TAG, "debug demo started=${runtime.runDemo()}")
+            val scenario = if (intent.getStringExtra("scenario") == "search") DemoScenario.SEARCH else DemoScenario.PLAN
+            Log.i(TAG, "debug demo $scenario started=${runtime.runDemo(scenario, intent.getBooleanExtra("voice", true))}")
             return
         }
         if (!intent.getBooleanExtra("custom", false)) {

@@ -80,6 +80,7 @@ class SpeechDuringTaskTest {
 
         advanceTimeBy(3000)
         assertEquals(0, device.gestures.size)
+        assertTrue(AgentEvent.HeldForSpeech in events)
         loop.userSpeaking(false)
         advanceUntilIdle()
 
