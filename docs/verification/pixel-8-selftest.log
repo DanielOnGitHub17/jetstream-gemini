@@ -1,0 +1,15 @@
+12-15 19:45:34.787 I/JetStream: SELFTEST start
+12-15 19:45:35.578 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 25 elements, foreground com.google.android.apps.nexuslauncher
+12-15 19:45:36.853 I/JetStream: SELFTEST step 1 open_app {name=Settings} -> ok: Opened Settings.
+12-15 19:45:38.264 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 36 elements, foreground com.android.settings
+12-15 19:45:38.272 I/JetStream: SELFTEST step 2 screenshot {} -> ok: Screenshot attached.
+12-15 19:45:39.393 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 36 elements, foreground com.android.settings
+12-15 19:45:40.058 I/JetStream: SELFTEST step 3 swipe {x1=500, y1=600, x2=500, y2=250, duration_ms=300} -> ok: Done.
+12-15 19:45:41.197 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 37 elements, foreground com.android.settings
+12-15 19:45:41.830 I/JetStream: SELFTEST step 4 pinch {center_x=500, center_y=400, start_distance=120, end_distance=420} -> ok: Done.
+12-15 19:45:46.848 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 4 elements, foreground com.android.settings
+12-15 19:45:46.915 I/JetStream: SELFTEST step 5 press_key {key=back} -> ok: Pressed back.
+12-15 19:45:48.311 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 37 elements, foreground com.android.settings
+12-15 19:45:48.332 I/JetStream: SELFTEST step 6 press_key {key=home} -> ok: Pressed home.
+12-15 19:45:49.261 I/JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 25 elements, foreground com.google.android.apps.nexuslauncher
+12-15 19:45:52.494 I/JetStream: SELFTEST RESULT PASS steps=6/6 failures=0 observations=7 outcome=Completed(text=Self-test finished.)
