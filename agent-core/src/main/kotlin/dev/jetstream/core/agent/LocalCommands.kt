@@ -88,9 +88,13 @@ class LocalCommands(
         )
         private val ON_WORDS = setOf("on", "enable", "activate")
 
+        /** The request in lower case without politeness, so "Please turn on dark theme." and "turn on dark theme" are one. */
+        internal fun plain(request: String): String =
+            request.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?').replace(FILLER, "").trim()
+
         /** Only whole-sentence matches count: "open Settings and search for bluetooth" is not a request to open an app. */
         fun parse(request: String): Command? {
-            val text = request.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?').replace(FILLER, "").trim()
+            val text = plain(request)
             if (text.isEmpty()) return null
             if (HOME.matches(text)) return Command.Home
             if (BACK.matches(text)) return Command.Back

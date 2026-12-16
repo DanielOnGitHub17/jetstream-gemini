@@ -1,6 +1,7 @@
 package dev.jetstream.core.agent
 
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.safety.SafetyPolicy
@@ -50,6 +51,10 @@ sealed interface AgentEvent {
     data object HeldForSpeech : AgentEvent
     data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
     data class StepTimed(val timing: StepTiming) : AgentEvent
+    /** Saved steps were repeated without the model. [stopped] says why the model has to carry on from here, if it does. */
+    data class Repeated(val actions: Int, val tookMs: Long, val stopped: String?) : AgentEvent
+    /** For the log: a shortcut was saved, not saved or dropped, and why. Never holds typed text. */
+    data class ShortcutNote(val text: String) : AgentEvent
 }
 
 /** What [AgentLoop.heard] did with an utterance. */
@@ -64,6 +69,10 @@ enum class Heard { DELIVERED, STOPPED, PAUSED, RESUMED }
  * cancelled and the turn is sent again with the utterance added, and actions of a batch that have
  * not started are skipped. The task itself is never restarted.
  *
+ * With [shortcuts], a run that worked is saved, and the same request later repeats it step by step
+ * without the model for as long as the screen is the one each step was chosen for. The first step
+ * that does not fit hands the task to the model, from the screen as it then is.
+ *
  * Cancel by cancelling the coroutine that called [run]. Tool calls the model made but never got
  * an answer to are answered at the start of the next [run], so the history stays well-formed.
  */
@@ -75,9 +84,23 @@ class AgentLoop(
     askUser: suspend (String) -> String? = { null },
     riskGate: RiskGate? = null,
     confirm: suspend (RiskyTarget) -> Boolean = { false },
+    private val shortcuts: Shortcuts? = null,
     private val onEvent: (AgentEvent) -> Unit = {},
 ) {
-    private val executor = ToolExecutor(device, policy, askUser, riskGate, confirm)
+    private val watched = WatchedDevice(device)
+    private val executor = ToolExecutor(watched, policy, askUser, riskGate) { target ->
+        learner?.rule("the user was asked to allow a step")
+        confirm(target)
+    }
+    private val match = ScreenMatch(device, policy, config.jpegQuality)
+    private var learner: ShortcutLearner? = null
+    private var hasRun = false
+
+    /** What was repeated since the model last heard from the user, which it has to be told. */
+    private val unheard = ArrayList<String>()
+
+    /** The request whose shortcut was just saved or used, for as long as the next message may be a complaint about it. */
+    private var justUsed: String? = null
     private val running = Mutex()
     private class Said(val text: String, val spoken: Boolean)
 
@@ -149,13 +172,110 @@ class AgentLoop(
             speaking.value = false
             paused.value = false
             runJob = currentCoroutineContext()[Job]
-            return loop(UserTurn(owed.map(::withoutImages), listOf(Part.Text(request)) + observe()))
+            return runOrRepeat(request)
         } finally {
+            learner = null
+            hasRun = true
             runJob = null
             paused.value = false
             running.unlock()
         }
     }
+
+    private suspend fun runOrRepeat(request: String): AgentOutcome {
+        justUsed?.let { if (ShortcutRules.isComplaint(request)) drop(it, "the user said it was not right") }
+        justUsed = null
+        val unrepeatable = ShortcutRules.unrepeatable(request, followsOn = hasRun)
+        val saved = shortcuts?.takeIf { unrepeatable == null }?.find(request)
+        val repeated = saved?.let { repeat(it) }
+        if (repeated != null && repeated.stopped == null) {
+            justUsed = request
+            unheard += "Before this, the user asked: \"$request\". JetStream did it by repeating the steps that worked last time, without you."
+            onEvent(AgentEvent.AssistantText(REPEATED))
+            return AgentOutcome.Completed(REPEATED)
+        }
+        val halfDone = repeated?.takeIf { it.done.isNotEmpty() }
+        learner = if (shortcuts != null && halfDone == null) ShortcutLearner(request, match).also { l -> unrepeatable?.let(l::rule) } else null
+        val told = unheard.takeLast(MAX_UNHEARD) + request + listOfNotNull(halfDone?.let(::handOver))
+        unheard.clear()
+        val outcome = loop(UserTurn(owed.map(::withoutImages), told.map { Part.Text(it) } + observe()))
+        if (outcome is AgentOutcome.Completed) learner?.let { learn(request, it, outcome.text) }
+        return outcome
+    }
+
+    private suspend fun learn(request: String, learner: ShortcutLearner, reply: String) {
+        val run = learner.finish(reply)
+        if (run == null) {
+            onEvent(AgentEvent.ShortcutNote("not saved: ${learner.reason}"))
+            return
+        }
+        shortcuts?.save(run)
+        justUsed = request
+        onEvent(AgentEvent.ShortcutNote("saved ${run.steps.size} steps"))
+    }
+
+    private fun drop(request: String, why: String) {
+        if (shortcuts?.forget(request) == true) onEvent(AgentEvent.ShortcutNote("dropped: $why"))
+    }
+
+    private class Repeat(val done: List<String>, val stopped: String?)
+
+    /**
+     * Repeats [run] for as long as everything fits. A run that does not fit from its first step is
+     * kept, since it may only have been asked for from another screen; one that goes wrong after it
+     * has started, or that the user stops or talks over, is dropped.
+     */
+    private suspend fun repeat(run: SavedRun): Repeat {
+        val started = clock()
+        val done = ArrayList<String>()
+        val stopped = try {
+            repeatSteps(run, done)
+        } catch (e: CancellationException) {
+            drop(run.request, "it was stopped")
+            throw e
+        }
+        onEvent(AgentEvent.Repeated(done.size, clock() - started, stopped))
+        if (stopped != null && done.isNotEmpty()) drop(run.request, stopped)
+        return Repeat(done, stopped)
+    }
+
+    /** Null when every step worked and the run ended where it ended before, else why it stopped. */
+    private suspend fun repeatSteps(run: SavedRun, done: MutableList<String>): String? {
+        for ((index, step) in run.steps.withIndex()) {
+            if (index > 0) device.awaitIdle(BETWEEN_TOOLS_QUIET_MS, BETWEEN_TOOLS_MAX_MS)
+            val patch = (step.expected as? Expected.Screen)?.patch
+            mapper = patch?.let { CoordinateMapper(it.image, device.displaySize()) }
+            val action = (ToolInputParser(imageSize()).parse(step.call) as? ParseResult.Ok)?.action ?: return "a saved step does not read back"
+            awaitTurn(step.expected, action, patient = index > 0)?.let { return it }
+            onEvent(AgentEvent.ToolStarted(step.call))
+            val outcome = executeOne(step.call)
+            onEvent(AgentEvent.ToolFinished(step.call, outcome))
+            done += "${step.call.name} ${step.call.input}: ${outcome.message}"
+            // A settings page that was already open reports an error as well; what comes next tells.
+            val checkedNext = action is AgentAction.OpenSettings && (index < run.steps.lastIndex || run.end != null)
+            if (outcome.isError && !checkedNext) return outcome.message
+        }
+        device.awaitIdle(config.quietMs, config.settleMs)
+        return run.end?.let { awaitTurn(it, null, patient = true) } ?: SPOKE.takeIf { injected.isNotEmpty() }
+    }
+
+    /** Waits until nobody is talking, the task is not paused and the screen is the expected one, all at the same moment. */
+    private suspend fun awaitTurn(expected: Expected, action: AgentAction?, patient: Boolean): String? {
+        while (true) {
+            hold()
+            if (injected.isNotEmpty()) return SPOKE
+            val difference = match.mismatch(expected, action, patient)
+            if (speaking.value || paused.value) continue
+            return if (injected.isNotEmpty()) SPOKE else difference
+        }
+    }
+
+    /** Tells the model what has already happened, so that nothing is sent, added or switched twice. */
+    private fun handOver(repeat: Repeat): String =
+        "Before asking you, JetStream repeated these steps, which worked for the same request last time:\n" +
+            repeat.done.joinToString("\n") { "- $it" } +
+            "\nThen it stopped: ${repeat.stopped}. These steps have already taken effect. Do not do one again that sent, " +
+            "added or changed something. Look at the screen and finish the request from here."
 
     /** Waits out a pause, and gives a user who has started talking a moment to finish the sentence. */
     private suspend fun hold() {
@@ -241,6 +361,7 @@ class AgentLoop(
             finished(reply.toolCalls, results)?.let {
                 owed = results
                 timed(actMs, 0)
+                learner?.confirmed = true
                 return AgentOutcome.Completed(it)
             }
             device.awaitIdle(config.quietMs, config.settleMs)
@@ -307,20 +428,36 @@ class AgentLoop(
     private fun confirmsItself(calls: List<ToolCall>): Boolean =
         calls.all { it.name in SELF_CONFIRMING } && calls.any { it.name != ToolCatalog.UPDATE_PLAN }
 
-    private suspend fun executeOne(call: ToolCall): ToolOutcome {
-        val size = mapper?.image ?: ScreenshotSizer.targetSize(device.displaySize(), config.screenshotLongEdge)
-        return when (val parsed = ToolInputParser(size).parse(call)) {
+    private suspend fun imageSize() = mapper?.image ?: ScreenshotSizer.targetSize(device.displaySize(), config.screenshotLongEdge)
+
+    private suspend fun executeOne(call: ToolCall): ToolOutcome =
+        when (val parsed = ToolInputParser(imageSize()).parse(call)) {
             is ParseResult.Invalid -> ToolOutcome("Invalid input: ${parsed.reason}", isError = true)
-            is ParseResult.Ok -> try {
-                executor.execute(parsed.action, mapper).also {
-                    if (parsed.action is AgentAction.UpdatePlan) onEvent(AgentEvent.PlanUpdated(parsed.action.items))
+            is ParseResult.Ok -> {
+                val action = parsed.action
+                val aimed = learner?.takeIf { it.reason == null && Need.of(action) == Need.PIXELS }?.let { it.aimedWith ?: freshShot() }
+                watched.startAction(readScreen = learner?.needsScreen(action) == true)
+                val outcome = try {
+                    executor.execute(action, mapper).also {
+                        if (action is AgentAction.UpdatePlan) onEvent(AgentEvent.PlanUpdated(action.items))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    ToolOutcome("The action failed: ${e.message ?: e.javaClass.simpleName}", isError = true)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ToolOutcome("The action failed: ${e.message ?: e.javaClass.simpleName}", isError = true)
+                learner?.acted(call, action, outcome, watched, aimed)
+                outcome
             }
         }
+
+    /** A screenshot of the same size as the one the coordinates refer to, or null when it fails. */
+    private suspend fun freshShot(): Screenshot? = try {
+        if (policy.isBlocked(device.currentPackage())) null else device.screenshot(imageSize(), config.jpegQuality)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** One screenshot plus the element list, or a notice when a protected app is in front. */
@@ -333,6 +470,7 @@ class AgentLoop(
         val pkg = device.currentPackage()
         if (policy.isBlocked(pkg)) {
             mapper = null
+            learner?.rule("a protected app was in front")
             return listOf(
                 Part.Text(
                     "Screen not captured: the protected app $pkg is in the foreground. JetStream does not " +
@@ -346,6 +484,7 @@ class AgentLoop(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            learner?.rule("a screenshot failed")
             return listOf(Part.Text("The screenshot failed (${e.message ?: e.javaClass.simpleName}). Call screenshot to try again."))
         }
         val current = CoordinateMapper(shot.imageSize, shot.displaySize)
@@ -354,6 +493,7 @@ class AgentLoop(
             (pkg?.let { ", foreground app $it" } ?: "") + ". Element centres are in screenshot pixels."
         val elements = device.uiTree()
         onEvent(AgentEvent.Observed(shot.imageSize, shot.displaySize, elements.size, pkg))
+        learner?.looked(Seen(pkg, elements, shot))
         return listOf(
             Part.Image(shot.jpeg),
             Part.Text(header + "\n" + ElementFormatter.format(elements, current, config.maxElements)),
@@ -363,6 +503,7 @@ class AgentLoop(
     private fun drainInjected(): List<Part> = buildList {
         while (true) {
             val said = injected.poll() ?: break
+            learner?.rule("the user said more while it ran")
             add(Part.Text((if (said.spoken) SPOKEN_PREFIX else TYPED_PREFIX) + said.text))
         }
     }
@@ -377,6 +518,9 @@ class AgentLoop(
             ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY,
             ToolCatalog.WAIT, ToolCatalog.UPDATE_PLAN,
         )
+        private const val MAX_UNHEARD = 5
+        private const val SPOKE = "the user spoke"
+        const val REPEATED = "Done, the same way as last time."
         private val RUN_AFTER_FAILURE = setOf(ToolCatalog.UPDATE_PLAN, ToolCatalog.FINISH)
         const val SKIPPED_AFTER_FAILURE =
             "Not run: an earlier action in this turn failed, so the screen is not the one this was chosen for. Look, then decide again."
