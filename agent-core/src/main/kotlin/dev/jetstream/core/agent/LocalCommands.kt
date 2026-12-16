@@ -74,33 +74,45 @@ class LocalCommands(
     }
 
     /** A system switch: what people call it, the settings page it lives on, and what its row may be labelled. */
-    enum class Target(val names: List<String>, val page: SettingsPage, val labels: List<String>) {
-        DARK_THEME(listOf("dark theme", "dark mode", "night mode"), SettingsPage.DISPLAY, listOf("Dark theme", "Dark mode")),
-        WIFI(listOf("wi-fi", "wifi", "wi fi"), SettingsPage.WIFI, listOf("Use Wi-Fi", "Wi-Fi")),
-        BLUETOOTH(listOf("bluetooth"), SettingsPage.BLUETOOTH, listOf("Use Bluetooth", "Bluetooth")),
-        AIRPLANE_MODE(listOf("airplane mode", "aeroplane mode", "flight mode"), SettingsPage.AIRPLANE_MODE, listOf("Airplane mode", "Flight mode")),
-        LOCATION(listOf("location", "gps"), SettingsPage.LOCATION, listOf("Use location", "Location")),
-        BATTERY_SAVER(listOf("battery saver", "power saving", "power saving mode"), SettingsPage.BATTERY, listOf("Use Battery Saver", "Battery Saver", "Power saving")),
+    enum class Target(val names: List<String>, val page: SettingsPage, val labels: List<String>, val opposites: List<String> = emptyList()) {
+        DARK_THEME(
+            listOf("dark theme", "dark mode", "night mode", "night theme", "dark"), SettingsPage.DISPLAY, listOf("Dark theme", "Dark mode"),
+            // Turning one of these on turns the switch off.
+            opposites = listOf("light theme", "light mode", "day mode"),
+        ),
+        WIFI(listOf("wi-fi", "wifi", "wi fi", "wireless"), SettingsPage.WIFI, listOf("Use Wi-Fi", "Wi-Fi")),
+        BLUETOOTH(listOf("bluetooth", "blue tooth"), SettingsPage.BLUETOOTH, listOf("Use Bluetooth", "Bluetooth")),
+        AIRPLANE_MODE(
+            listOf("airplane mode", "aeroplane mode", "flight mode", "plane mode", "airplane", "aeroplane"),
+            SettingsPage.AIRPLANE_MODE, listOf("Airplane mode", "Flight mode"),
+        ),
+        LOCATION(listOf("location", "gps", "location services", "location service"), SettingsPage.LOCATION, listOf("Use location", "Location")),
+        BATTERY_SAVER(
+            listOf("battery saver", "power saving", "power saving mode", "battery saver mode", "power saver", "battery saving", "low power mode"),
+            SettingsPage.BATTERY, listOf("Use Battery Saver", "Battery Saver", "Power saving"),
+        ),
     }
 
     companion object {
         private val DIRECT = mapOf(
-            SystemSetting.DO_NOT_DISTURB to listOf("do not disturb", "dnd", "do not disturb mode"),
-            SystemSetting.FLASHLIGHT to listOf("flashlight", "torch", "flash light"),
+            SystemSetting.DO_NOT_DISTURB to listOf("do not disturb", "dnd", "do not disturb mode", "don't disturb", "dont disturb"),
+            SystemSetting.FLASHLIGHT to listOf("flashlight", "torch", "flash light", "torchlight"),
         )
         private const val LOOKS = 8
         private const val LOOK_AGAIN_MS = 200L
 
         private val FILLER = Regex("^(?:(?:hey |ok |okay )?jetstream[, ]+|please |can you |could you )+|(?: please| for me| now)+$")
-        private val HOME = Regex("(?:go |go to |take me )?(?:to )?(?:the )?home(?: screen)?")
-        private val BACK = Regex("(?:go |press |tap )?back")
-        private val OPEN = Regex("(?:open|launch|start)(?: up)? (?:the |my )?(.+?)(?: app)?")
+        private val HOME = Regex("(?:go |go to |go back |go back to |back to |return |return to |take me |show |show me )?(?:to )?(?:the )?home(?: screen| page)?")
+        private val BACK = Regex("(?:go |press |tap |hit )?back(?: one| once| a screen| one screen)?|(?:go to )?(?:the )?previous (?:screen|page)")
+        private val OPEN = Regex("(?:(?:open|launch|start)(?: up)?|bring up|pull up|fire up) (?:the |my )?(.+?)(?: app)?")
         private val SWITCHES = listOf(
-            Regex("(?:turn|switch|put) (on|off) (?:the |my )?(.+)") to (1 to 2),
-            Regex("(?:turn|switch|put) (?:the |my )?(.+) (on|off)") to (2 to 1),
+            Regex("(?:turn|switch|put|flip) (on|off) (?:the |my )?(.+)") to (1 to 2),
+            Regex("(?:turn|switch|put|flip|set) (?:the |my )?(.+?) (?:to )?(on|off)") to (2 to 1),
             Regex("(enable|disable|activate|deactivate) (?:the |my )?(.+)") to (1 to 2),
+            Regex("(?:the |my )?(.+) (on|off)") to (2 to 1),
         )
         private val ON_WORDS = setOf("on", "enable", "activate")
+        private val TRAILING_MODE = Regex(" (?:setting|option)$")
 
         /** The request in lower case without politeness, so "Please turn on dark theme." and "turn on dark theme" are one. */
         internal fun plain(request: String): String =
@@ -114,11 +126,11 @@ class LocalCommands(
             if (BACK.matches(text)) return Command.Back
             for ((pattern, groups) in SWITCHES) {
                 val match = pattern.matchEntire(text) ?: continue
-                val name = match.groupValues[groups.second].trim()
+                val name = match.groupValues[groups.second].trim().replace(TRAILING_MODE, "")
                 val on = match.groupValues[groups.first] in ON_WORDS
                 DIRECT.entries.firstOrNull { name in it.value }?.let { return Command.Direct(it.key, on) }
-                val target = Target.entries.firstOrNull { name in it.names } ?: continue
-                return Command.Switch(target, on)
+                Target.entries.firstOrNull { name in it.names }?.let { return Command.Switch(it, on) }
+                Target.entries.firstOrNull { name in it.opposites }?.let { return Command.Switch(it, !on) }
             }
             OPEN.matchEntire(text)?.let { match ->
                 val name = match.groupValues[1].trim()
