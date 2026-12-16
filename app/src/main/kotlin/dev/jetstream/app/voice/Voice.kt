@@ -118,6 +118,7 @@ class VoiceInput(
         var ready = 0L
         var lastSign = started
         var loudest = Float.NEGATIVE_INFINITY
+        var quietest = Float.POSITIVE_INFINITY
         try {
             return suspendCancellableCoroutine { continuation ->
                 fun finish(text: String?, error: Int? = null, how: String = "recognizer") {
@@ -127,7 +128,7 @@ class VoiceInput(
                     val now = SystemClock.elapsedRealtime()
                     // Tells a microphone that delivered silence from one nobody spoke into.
                     Log.i(TAG, "voice: session of ${now - started} ms, " + (if (ready == 0L) "never ready" else "ready after ${ready - started} ms") +
-                        ", loudest ${if (loudest.isFinite()) "%.1f dB".format(loudest) else "not reported"}, " +
+                        ", loudest ${if (loudest.isFinite()) "%.1f dB, quietest %.1f dB".format(loudest, quietest) else "not reported"}, " +
                         (if (began == 0L) "no speech detected" else "speech detected") + ", ended by $how" + (error?.let { " (error $it)" } ?: "") +
                         (if (onDevice) ", on-device" else ", default") + " recognizer")
                     if (text != null && began != 0L) {
@@ -176,6 +177,7 @@ class VoiceInput(
                     override fun onRmsChanged(rmsdB: Float) {
                         lastSign = SystemClock.elapsedRealtime()
                         if (rmsdB > loudest) loudest = rmsdB
+                        if (rmsdB < quietest) quietest = rmsdB
                         if (ready == 0L) {
                             ready = lastSign
                             onReady()
