@@ -125,4 +125,14 @@ class RiskGateTest {
         val mute = ToolExecutor(device, SafetyPolicy(), askUser = { null }, riskGate = gate)
         assertTrue(mute.execute(AgentAction.Tap(onSend), mapper).isError)
     }
+
+    @Test
+    fun `a risky button is caught when the screen behind it has smaller labels at the same point`() {
+        val gate = RiskGate()
+        val behind = UiElement("text", "12:04", Bounds(480f, 590f, 540f, 610f), clickable = true)
+        val row = UiElement("row", "Message from Sam", Bounds(0f, 560f, 1000f, 640f), clickable = true)
+        val button = UiElement("button", "Delete for everyone", Bounds(300f, 560f, 700f, 640f), clickable = true)
+        assertEquals("delete", gate.targetAt(Point(510f, 600f), listOf(behind, row, button))?.term)
+        assertNull(gate.targetAt(Point(510f, 600f), listOf(behind, row)))
+    }
 }

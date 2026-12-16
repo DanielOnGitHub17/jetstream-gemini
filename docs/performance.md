@@ -181,6 +181,13 @@ have stayed unchanged for 0.7 s ("Act after a pause of" in Settings; 0 restores 
 The cost is that a longer pause mid-sentence starts the task with half a sentence. The numbers in the
 example above are an illustration of the format, not a measurement.
 
+One real utterance has been measured so far, from the owner speaking to the Pixel Tablet mid-task
+(the log had rotated past the rest): 1.3 s of speech, the on-device recognizer ended it by itself
+31 ms after the last partial result, and the first action followed 3.3 s after the final transcript.
+That 3.3 s was one model request on a long conversation (1.8 s to first byte, 2.6 s to the full
+reply) plus reading a 200-element screen. On that sample the recognizer was not the slow part; the
+wait for the model was. One sample is not a distribution.
+
 ### Would a streaming speech service help?
 
 Facts below are from each provider's documentation and pricing pages on 16 December 2026.
