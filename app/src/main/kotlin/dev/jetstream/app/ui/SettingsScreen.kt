@@ -279,9 +279,9 @@ fun SettingsScreen(
                     Slider(
                         value = settings.speechSettleMs.toFloat(),
                         onValueChange = { v -> onChange { it.copy(speechSettleMs = (v / 100f).roundToInt() * 100) } },
-                        valueRange = 0f..2000f,
+                        valueRange = 0f..3000f,
                     )
-                    Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
+                    Hint("How long you must be quiet, with no new words, before JetStream acts on what you said. Shorter is quicker but can cut you off when you stop to think. 0 leaves it to the speech recognizer.")
                     Toggle(
                         "Say \"On it\"",
                         "Acknowledge a spoken request at once, while the first step is still being worked out.",
