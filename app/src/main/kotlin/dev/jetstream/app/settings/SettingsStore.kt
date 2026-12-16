@@ -63,6 +63,8 @@ data class AppSettings(
     val speechSettleMs: Int = 700,
     val keepListening: Boolean = true,
     val speakReplies: Boolean = true,
+    /** Off by default: the pill and the app show what JetStream is doing, not what was said or answered. */
+    val showText: Boolean = false,
 ) {
     /** The profile these settings amount to, or null when they were set by hand to something else. */
     val speedProfile: SpeedProfile?
@@ -133,6 +135,7 @@ class SettingsStore(context: Context) {
             .putInt("speechSettleMs", s.speechSettleMs)
             .putBoolean("keepListening", s.keepListening)
             .putBoolean("speakReplies", s.speakReplies)
+            .putBoolean("showText", s.showText)
             .apply()
     }
 
@@ -158,6 +161,7 @@ class SettingsStore(context: Context) {
             speechSettleMs = prefs.getInt("speechSettleMs", d.speechSettleMs).coerceIn(0, 2000),
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean("speakReplies", d.speakReplies),
+            showText = prefs.getBoolean("showText", d.showText),
         )
     }
 
