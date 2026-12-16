@@ -135,7 +135,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
         val key = settings.apiKey()
         if (key == null) {
-            fail("Add your Anthropic API key in JetStream first.")
+            fail("Add your ${current.provider.label} API key in JetStream first.")
             return
         }
         val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
@@ -441,10 +441,16 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val usage = taskUsage
         if (usage.isEmpty) return
         val current = settings.settings.value
-        val cost = Pricing.estimateUsd(current.model, current.fastMode, usage)
+        val reported = usage.costUsd
+        val cost = (reported ?: Pricing.estimateUsd(current.activeModel, current.fastMode, usage))
             ?.let { if (it < 0.01) ", under 1 cent" else String.format(Locale.US, ", about $%.2f", it) }.orEmpty()
+        val basis = when {
+            reported != null -> " Cost as reported by ${current.provider.label}."
+            cost.isNotEmpty() -> " Estimate only."
+            else -> ""
+        }
         val cached = if (usage.cacheReadTokens > 0) " (${count(usage.cacheReadTokens)} from cache)" else ""
-        val line = "Used ${count(usage.totalInputTokens)} input tokens$cached and ${count(usage.outputTokens)} output$cost. Estimate only."
+        val line = "Used ${count(usage.totalInputTokens)} input tokens$cached and ${count(usage.outputTokens)} output$cost.$basis"
         Log.i(TAG, "usage: $line")
         append(Speaker.SYSTEM, line)
     }

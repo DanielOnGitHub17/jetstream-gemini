@@ -42,6 +42,7 @@ import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
+import dev.jetstream.core.agent.Provider
 import dev.jetstream.core.safety.RiskGate
 import dev.jetstream.core.safety.SafetyPolicy
 import kotlin.math.roundToInt
@@ -69,7 +70,7 @@ fun SettingsScreen(
                 Card {
                     Title("Engine")
                     listOf(
-                        Engine.CLAUDE to "Claude, with your Anthropic API key",
+                        Engine.CLAUDE to "Claude, with your own API key",
                         Engine.DEMO to "Scripted demo: fixed steps, no AI model, no key",
                     ).forEach { (engine, label) ->
                         Row(
@@ -87,8 +88,39 @@ fun SettingsScreen(
                 }
 
                 Card {
+                    Title("Provider")
+                    Hint("Where your requests, screenshots and on-screen text are sent. Each provider has its own key.")
+                    listOf(
+                        Provider.ANTHROPIC to "Anthropic, directly (api.anthropic.com)",
+                        Provider.OPENROUTER to "OpenRouter (openrouter.ai), which passes them on to a model host and bills you",
+                    ).forEach { (provider, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.provider == provider,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(provider = provider) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.provider == provider, onClick = null, modifier = Modifier.padding(10.dp))
+                            Text(label)
+                        }
+                    }
+                }
+
+                Card {
                     Title("Model")
-                    AgentConfig.MODELS.forEach { model ->
+                    if (settings.provider == Provider.OPENROUTER) {
+                        Hint("Any model name from openrouter.ai/models. Claude models are what JetStream is built and tested for.")
+                        OutlinedTextField(
+                            value = settings.openRouterModel,
+                            onValueChange = { typed -> onChange { it.copy(openRouterModel = typed.trim()) } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text(Provider.OPENROUTER.defaultModel) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        )
+                    } else AgentConfig.MODELS.forEach { model ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
                                 selected = settings.model == model,
@@ -113,7 +145,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Toggle(
+                    if (settings.provider == Provider.ANTHROPIC) Toggle(
                         "Fast mode",
                         "Quicker output at a higher price, on ${AgentConfig.FAST_MODE_MODELS.joinToString(" and ")} only.",
                         settings.fastMode,
@@ -191,7 +223,7 @@ fun SettingsScreen(
                 }
 
                 Card {
-                    Title("Anthropic API key")
+                    Title("${settings.provider.label} API key")
                     Hint(if (hasKey) "A key is saved, encrypted with the Android Keystore." else "No key saved.")
                     var key by rememberSaveable { mutableStateOf("") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,7 +232,7 @@ fun SettingsScreen(
                             onValueChange = { key = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            label = { Text(if (hasKey) "Replace key" else "sk-ant-…") },
+                            label = { Text(if (hasKey) "Replace key" else if (settings.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
                             visualTransformation = PasswordVisualTransformation(),
                         )
                         Spacer(Modifier.width(8.dp))

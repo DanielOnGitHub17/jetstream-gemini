@@ -9,8 +9,10 @@ import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.ModelErrorKind
 import dev.jetstream.core.agent.ModelException
 import dev.jetstream.core.agent.Part
+import dev.jetstream.core.agent.Provider
 import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.ToolResult
+import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.agent.UserTurn
 import dev.jetstream.core.claude.ClaudeModelSession
 import kotlinx.coroutines.runBlocking
@@ -27,12 +29,14 @@ class ClaudeModelSessionTest {
     private val json = ObjectMapper()
     private val requests = mutableListOf<JsonNode>()
     private val betaHeaders = mutableListOf<String>()
+    private val headers = mutableListOf<Map<String, String>>()
     private val responses = ArrayDeque<Pair<Int, String>>()
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/v1/messages") { exchange ->
             requests.add(json.readTree(exchange.requestBody.readBytes()))
             betaHeaders.add(exchange.requestHeaders["anthropic-beta"].orEmpty().joinToString(","))
+            headers.add(exchange.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString(",") })
             val (status, body) = responses.removeFirst()
             exchange.responseHeaders.add("content-type", if (status == 200) "text/event-stream" else "application/json")
             val bytes = body.toByteArray()
@@ -54,14 +58,22 @@ class ClaudeModelSessionTest {
         config,
     )
 
-    private fun sse(stopReason: String, vararg blocks: String, stopDetails: String = "null"): String {
+    private fun openRouterSession(config: AgentConfig) = ClaudeModelSession(
+        ClaudeModelSession.openRouter(AnthropicOkHttpClient.builder(), "or-test-key")
+            .baseUrl("http://127.0.0.1:${server.address.port}")
+            .maxRetries(0)
+            .build(),
+        config,
+    )
+
+    private fun sse(stopReason: String, vararg blocks: String, stopDetails: String = "null", cost: String = ""): String {
         val events = mutableListOf(
             """{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-fable-5-2","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":1}}}"""
         )
         blocks.forEachIndexed { i, block ->
             events += block.replace("\$i", i.toString()).lines()
         }
-        events += """{"type":"message_delta","delta":{"stop_reason":"$stopReason","stop_sequence":null,"stop_details":$stopDetails},"usage":{"output_tokens":20}}"""
+        events += """{"type":"message_delta","delta":{"stop_reason":"$stopReason","stop_sequence":null,"stop_details":$stopDetails},"usage":{"output_tokens":20$cost}}"""
         events += """{"type":"message_stop"}"""
         return events.joinToString("") { "event: ${json.readTree(it)["type"].asText()}\ndata: $it\n\n" }
     }
@@ -118,6 +130,45 @@ class ClaudeModelSessionTest {
         assertEquals("hello", content[0]["text"].asText())
         assertEquals("image/jpeg", content[1]["source"]["media_type"].asText())
         assertEquals("AQI=", content[1]["source"]["data"].asText())
+    }
+
+    @Test
+    fun `OpenRouter gets a bearer key, its own model name and none of the Anthropic-only features`() = runBlocking {
+        responses += 200 to sse("end_turn", textBlock("Hi"), cost = ""","cost":0.0125""")
+        val config = AgentConfig(model = Provider.OPENROUTER.defaultModel, provider = Provider.OPENROUTER, fastMode = true)
+        val reply = openRouterSession(config).send(UserTurn(parts = listOf(Part.Text("hello"))))
+
+        val body = requests.single()
+        assertEquals("anthropic/claude-fable-5.2", body["model"].asText())
+        assertEquals(4096, body["max_tokens"].asInt())
+        assertEquals("Bearer or-test-key", headers.single()["authorization"])
+        assertFalse("x-api-key" in headers.single())
+        assertEquals("JetStream", headers.single()["x-openrouter-title"])
+        assertFalse(body.has("fallbacks"))
+        assertFalse(body.has("speed"))
+        assertEquals("", betaHeaders.single())
+        assertEquals("low", body["output_config"]["effort"].asText())
+        assertEquals("ephemeral", body["cache_control"]["type"].asText())
+        assertEquals(14, body["tools"].size())
+        assertEquals(0.0125, reply.usage.costUsd)
+    }
+
+    @Test
+    fun `Anthropic reports no cost, and costs add up across replies`() = runBlocking {
+        responses += 200 to sse("end_turn", textBlock("Hi"))
+        assertEquals(null, session().send(UserTurn(parts = listOf(Part.Text("x")))).usage.costUsd)
+        assertEquals(null, (Usage() + Usage()).costUsd)
+        assertEquals(0.03, (Usage(costUsd = 0.01) + Usage() + Usage(costUsd = 0.02)).costUsd!!, 1e-9)
+    }
+
+    @Test
+    fun `an OpenRouter account without credit is named in the message`() = runBlocking {
+        responses += 402 to """{"type":"error","error":{"type":"billing_error","message":"Insufficient credits"}}"""
+        val config = AgentConfig(model = Provider.OPENROUTER.defaultModel, provider = Provider.OPENROUTER)
+        val e = assertFailsWith<ModelException> { openRouterSession(config).send(UserTurn(parts = listOf(Part.Text("x")))) }
+        assertEquals(ModelErrorKind.PERMISSION, e.kind)
+        assertTrue("OpenRouter" in e.userMessage, e.userMessage)
+        assertFalse("or-test-key" in e.userMessage)
     }
 
     @Test

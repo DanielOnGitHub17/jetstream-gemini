@@ -4,8 +4,17 @@ import dev.jetstream.core.screen.ScreenshotSizer
 
 enum class Effort { LOW, MEDIUM, HIGH }
 
+/** Who the requests are sent to. [host] is where the screenshots and the conversation go. */
+enum class Provider(val label: String, val host: String, val defaultModel: String) {
+    ANTHROPIC("Anthropic", "api.anthropic.com", "claude-fable-5-2"),
+
+    /** A reseller: it forwards the request to a model host of its choosing and bills for it. */
+    OPENROUTER("OpenRouter", "openrouter.ai", "anthropic/claude-fable-5.2"),
+}
+
 data class AgentConfig(
     val model: String = DEFAULT_MODEL,
+    val provider: Provider = Provider.ANTHROPIC,
     val effort: Effort = Effort.LOW,
     val fastMode: Boolean = false,
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,

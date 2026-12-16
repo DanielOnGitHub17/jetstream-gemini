@@ -12,11 +12,11 @@ JetStream is an open-source voice and screen agent for Android, powered by Claud
 | --- | --- | --- |
 | ![Quick Settings with the pill showing the sentence it heard and the plan under it](docs/media/plan-demo-heard.png) | ![The JetStream transcript showing the simulated voice, the skipped item and the finished plan](docs/media/plan-demo-transcript.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
 
-> **Status: early.** Device control, the scripted demos, talking mid-task and the safety gates work on emulators. Claude has driven it for real on an emulator, three short tasks so far, and never on a physical device or by actual voice. See [What has been tested](#what-has-been-tested) before you rely on anything here.
+> **Status: early.** Device control, the scripted demos, talking mid-task and the safety gates work on emulators. Claude has driven it for real on an emulator and on one physical Pixel Tablet, a handful of short tasks in Settings, and never by actual voice. See [What has been tested](#what-has-been-tested) before you rely on anything here.
 
 ## 60-second quickstart
 
-You need a device or emulator on Android 11 or newer, `adb`, a JDK (17+), the Android SDK with platform `android-37.0`, and an [Anthropic API key](https://console.anthropic.com/).
+You need a device or emulator on Android 11 or newer, `adb`, a JDK (17+), the Android SDK with platform `android-37.0`, and an [Anthropic API key](https://console.anthropic.com/) (or an [OpenRouter](https://openrouter.ai/) key, see [Providers](#providers)).
 
 ```
 git clone https://github.com/IMINABO1/jetstream.git
@@ -30,7 +30,7 @@ Open JetStream and work down the **Get set up** checklist:
 
 1. **Turn on the JetStream accessibility service.** This is what lets it see and touch the screen.
 2. **Allow the microphone.** Only needed for voice; typed commands work without it.
-3. **Add your Anthropic API key.** It is encrypted on the device with the Android Keystore.
+3. **Add your API key.** Anthropic by default; tap "Use OpenRouter" to use an OpenRouter key instead. It is encrypted on the device with the Android Keystore.
 
 Then tap the mic on the floating pill (or type in the app, or add the **Ask JetStream** tile to Quick Settings) and ask for something. When a task ends, the transcript shows the tokens it used and a rough cost. To stop it at any moment, press **STOP** on the pill, say "stop", or press **volume-down twice**.
 
@@ -109,25 +109,39 @@ An agent that can touch your phone needs guard rails. These are the ones in the 
 
 JetStream is not a sandbox. It acts with the same reach you give any accessibility service. Use it on a device and account where a mistaken tap is survivable.
 
+## Providers
+
+JetStream talks to Claude through one of two services. You choose in the setup checklist or under Settings > Provider, and each has its own saved key, so a key is never sent to the other service.
+
+| | Anthropic (default) | OpenRouter |
+| --- | --- | --- |
+| Requests go to | `api.anthropic.com` | `openrouter.ai`, which forwards them to a model host and bills you |
+| Key | `sk-ant-…` from [console.anthropic.com](https://console.anthropic.com/) | `sk-or-…` from [openrouter.ai](https://openrouter.ai/) |
+| Model | pick from the list in Settings | any name from [openrouter.ai/models](https://openrouter.ai/models); default `anthropic/claude-fable-5.2` |
+| Cost line after a task | an estimate from list prices | the amount OpenRouter reports |
+| Not available | | fast mode and automatic refusal fallbacks |
+
+OpenRouter serves Anthropic's own message format, so the same client is used for both. Only Claude models have been tried. OpenRouter refuses a request unless your balance could cover its largest possible reply, so JetStream caps replies at 4,096 tokens there; a long answer at high effort can be cut short.
+
 ## What leaves the device
 
-While a task is running, and only then, JetStream sends to `api.anthropic.com` over HTTPS:
+While a task is running, and only then, JetStream sends to the provider you chose (`api.anthropic.com` by default, `openrouter.ai` if you selected OpenRouter) over HTTPS:
 
 - what you said or typed, and the conversation so far;
 - screenshots (JPEG, downscaled; 1344 px on the long edge by default);
-- the list of on-screen elements: roles, visible text, content descriptions and positions, plus the package name of the app in front.
+- the list of on-screen elements: roles, visible text, content descriptions and positions, plus the package name of the app in front. This includes the status bar, so the names of apps with a notification icon showing are part of it.
 
-Your API key goes only to Anthropic. Nothing is captured from blocked apps, and JetStream does not type into password fields. There is no JetStream backend, no analytics and no crash reporting.
+Each API key goes only to its own provider. With OpenRouter, both OpenRouter and the model host it picks receive all of the above. Nothing is captured from blocked apps, and JetStream does not type into password fields. There is no JetStream backend, no analytics and no crash reporting.
 
 Speech recognition and text-to-speech use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control.
 
-You pay Anthropic for your own API usage, and their terms govern what they do with the data.
+You pay the provider for your own API usage, and their terms (and, with OpenRouter, the model host's) govern what they do with the data.
 
 ## What has been tested
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 100 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
+**Unit tested** (`./gradlew test`, 103 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -156,6 +170,19 @@ The very first attempt failed on its second request: the API does not accept a s
 
 <img src="docs/verification/pixel-tablet-live-claude.png" width="640" alt="The JetStream transcript after the three live tasks, with Claude's replies and the usage lines">
 
+**Run through OpenRouter**, once, on the tablet emulator: the same redirected "turn on dark theme" task completed, at $0.13 as reported by OpenRouter. The first attempt was refused for lack of credit against a large reply cap, which is why the cap is lower there. [Log](docs/verification/pixel-tablet-openrouter.log).
+
+**Run on a physical Pixel Tablet** (Android 17), connected by USB, staying inside Settings, Quick Settings and the home screen:
+
+- the key-free self-test passed, 6 of 6 steps;
+- the scripted plan demo ran, with two honest differences from the emulator: this tablet's Settings search shows "Dark theme" without an inline switch, so the script marked that item failed, and it had to use Settings search for auto-rotate;
+- with Claude, "turn on dark theme" was done in two actions from the Dark theme tile in Quick Settings;
+- with Claude, "Turn on dark theme, turn on Do Not Disturb, and turn on auto-rotate", with "Okay, do not change Do Not Disturb" played through the speech path six seconds in: Claude kept a three-item checklist, found dark theme already on, skipped Do Not Disturb and turned on auto-rotate. All three were confirmed from the system afterwards.
+
+Nobody spoke to the tablet: the sentence was injected. [Log](docs/verification/pixel-tablet-device.log).
+
+<img src="docs/verification/pixel-tablet-device-live-claude.png" width="640" alt="The JetStream transcript on a real Pixel Tablet after the three-goal task: dark theme ticked, Do Not Disturb skipped, auto-rotate ticked">
+
 Logs and screenshots from those runs are in [docs/verification](docs/verification).
 
 | Pixel Tablet profile, mid-pinch | Pixel 8 profile, mid-swipe |
@@ -164,10 +191,10 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 **Not tested yet:**
 
-- **The live loop beyond three short tasks.** Everything Claude has done here is listed above: one setting at a time, in stock Settings, on one emulator. Longer tasks, other apps, the plan checklist with several goals, and the higher effort levels are untried. Expect prompt and timing tuning.
+- **The live loop beyond a handful of short tasks.** Everything Claude has done here is listed above: settings toggles in stock Settings, on one emulator and one tablet. Longer tasks, other apps and the higher effort levels are untried. Expect prompt and timing tuning.
 - **Voice, for real.** Nobody has spoken to it and nothing has been heard from it. That includes keeping the microphone open during a task: the handling of what is heard is tested, the hearing is not. The single long recognition session used on Android 13 and later has never run on a device.
-- **Most of Claude's side of plans and interruptions.** One spoken redirection worked. Whether Claude keeps a sensible checklist for several goals, ignores talk not meant for it, or handles a remark that lands mid-batch is untested; only the scripted stand-in has done those.
-- **Physical devices**, including the Pixel Tablet and Galaxy S24 this is aimed at. Samsung's One UI in particular may behave differently, and the scripted demo is written for stock Android Settings in English.
+- **Much of Claude's side of plans and interruptions.** A redirection and a "do not change that one" both worked. Talk not meant for it, a remark that lands mid-batch, and stop or wait during a live task have only been exercised with the scripted stand-in.
+- **Physical devices other than one Pixel Tablet**, including the Galaxy S24 this is also aimed at. Samsung's One UI in particular may behave differently. The scripted demos are written for the stock emulator image in English and already miss one item on a real Pixel Tablet.
 - Hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
 - The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 

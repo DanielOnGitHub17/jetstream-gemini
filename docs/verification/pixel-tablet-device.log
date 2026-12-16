@@ -1,0 +1,74 @@
+# A real Pixel Tablet (Android 17, 2560x1600), debug build, connected by USB. Requests were sent with
+# the debug hook as if typed, and the mid-task sentence was played through the speech path by the
+# debug hook: nobody spoke to it. Only Settings, Quick Settings and the home screen were used. Before:
+# dark theme on, Do Not Disturb off, auto-rotate off; the same afterwards (auto-rotate was put back by adb).
+
+# 1. Key-free self-test: open Settings, screenshot, swipe, pinch, back, home.
+23:11:49.716 I JetStream: SELFTEST step 1 open_app {name=Settings} -> ok: Asked the system to open Settings, but it is not in front yet. Check the next screenshot.
+23:11:50.752 I JetStream: SELFTEST step 2 screenshot {} -> ok: Screenshot attached.
+23:11:52.050 I JetStream: SELFTEST step 3 swipe {x1=500, y1=600, x2=500, y2=250, duration_ms=300} -> ok: Done.
+23:11:53.592 I JetStream: SELFTEST step 4 pinch {center_x=500, center_y=400, start_distance=120, end_distance=420} -> ok: Done.
+23:11:54.643 I JetStream: SELFTEST step 5 press_key {key=back} -> ok: Pressed back.
+23:11:55.549 I JetStream: SELFTEST step 6 press_key {key=home} -> ok: Pressed home.
+23:11:59.240 I JetStream: SELFTEST RESULT PASS steps=6/6 failures=0 observations=7 outcome=Completed(text=Self-test finished.)
+
+# 2. The scripted plan demo. Two things differ from the emulator, and the script reported both rather
+#    than pretending: Settings search on this tablet lists "Dark theme" without an inline switch, so the
+#    script marked that item failed (it was in fact already on); and it found no auto-rotate tile it
+#    recognised in this tablet's Quick Settings, so it used Settings search, which worked.
+23:12:37.232 I JetStream: plan: ✕ Turn on dark theme | ▸ Turn on Do Not Disturb | ○ Turn on auto-rotate
+23:12:37.232 I JetStream: update_plan -> Plan shown to the user.
+23:12:37.389 I JetStream: press_key -> Pressed quick_settings.
+23:12:37.634 I JetStream: simulated speech: "Okay, don't change that one." over 1200 ms
+23:12:38.309 I JetStream: holding the next step while the user is speaking
+23:12:38.839 I JetStream: heard mid-task: "Okay, don't change that one." -> delivered
+23:12:39.753 I JetStream: plan: ✕ Turn on dark theme | – Turn on Do Not Disturb | ▸ Turn on auto-rotate
+23:12:39.753 I JetStream: update_plan -> Plan shown to the user.
+23:12:39.906 I JetStream: press_key -> Pressed home.
+23:12:40.367 I JetStream: open_app -> Opened Settings.
+23:12:42.764 I JetStream: tap -> Done.
+23:12:44.983 I JetStream: type_text -> Typed.
+23:12:47.769 I JetStream: tap -> Done.
+23:12:49.657 I JetStream: plan: ✕ Turn on dark theme | – Turn on Do Not Disturb | ✓ Turn on auto-rotate
+23:12:49.662 I JetStream: update_plan -> Plan shown to the user.
+23:12:49.819 I JetStream: press_key -> Pressed back.
+23:12:51.894 I JetStream: press_key -> Pressed home.
+23:12:53.938 I JetStream: press_key -> Pressed home.
+23:12:55.990 I JetStream: task ended: Completed
+23:12:56.223 I JetStream: speech started (jetstream-1)
+
+# 3. Live, Claude (claude-fable-5-2, low effort), dark theme switched off by adb beforehand. Claude
+#    used the Dark theme tile in Quick Settings. Afterwards cmd uimode night: yes.
+23:15:11.019 I JetStream: debug request: turn on dark theme
+23:15:17.638 I JetStream: press_key -> Pressed quick_settings.
+23:15:21.463 I JetStream: tap -> Done.
+23:15:24.644 I JetStream: task ended: Completed
+23:15:24.645 I JetStream: usage: Used 29.0k input tokens (16.7k from cache) and 129 output, about $0.13. Estimate only.
+23:15:25.125 I JetStream: speech started (jetstream-5)
+23:15:26.864 I JetStream: speech finished (jetstream-5)
+
+# 4. Live, three goals, with "Okay, do not change Do Not Disturb." played in six seconds in. Dark theme
+#    was already on, Do Not Disturb stayed off (zen_mode 0), auto-rotate went on (accelerometer_rotation 1).
+#    Claude's reply: "Dark theme was already on and auto-rotate is now on. I left Do Not Disturb
+#    unchanged as you asked." One type_text failed because the search field had not taken focus; Claude
+#    tapped it again and carried on.
+23:15:42.457 I JetStream: debug request: Turn on dark theme, turn on Do Not Disturb, and turn on auto-rotate.
+23:15:46.812 I JetStream: plan: ▸ Turn on dark theme | ○ Turn on Do Not Disturb | ○ Turn on auto-rotate
+23:15:46.812 I JetStream: update_plan -> Plan shown to the user.
+23:15:46.972 I JetStream: press_key -> Pressed quick_settings.
+23:15:48.666 I JetStream: simulated speech: "Okay, do not change Do Not Disturb." over 1500 ms
+23:15:50.177 I JetStream: heard mid-task: "Okay, do not change Do Not Disturb." -> delivered
+23:15:50.181 I JetStream: the user spoke while the reply was on its way: reply discarded, turn sent again with what they said
+23:15:53.440 I JetStream: plan: ✓ Turn on dark theme | – Turn on Do Not Disturb | ▸ Turn on auto-rotate
+23:15:53.445 I JetStream: update_plan -> Plan shown to the user.
+23:15:53.874 I JetStream: tap -> Done.
+23:15:58.557 I JetStream: tap -> Done.
+23:16:02.790 I JetStream: open_app -> Opened Settings.
+23:16:07.094 I JetStream: tap -> Done.
+23:16:07.432 I JetStream: type_text -> error: No text field has focus. Tap the field first, then type.
+23:16:11.069 I JetStream: tap -> Done.
+23:16:14.503 I JetStream: plan: ✓ Turn on dark theme | – Turn on Do Not Disturb | ✓ Turn on auto-rotate
+23:16:14.503 I JetStream: update_plan -> Plan shown to the user.
+23:16:17.515 I JetStream: task ended: Completed
+23:16:17.515 I JetStream: usage: Used 194.9k input tokens (177.1k from cache) and 949 output, about $0.25. Estimate only.
+23:16:17.730 I JetStream: speech started (jetstream-6)

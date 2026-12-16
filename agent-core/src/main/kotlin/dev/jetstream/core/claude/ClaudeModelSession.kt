@@ -36,6 +36,7 @@ import dev.jetstream.core.agent.ModelException
 import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.agent.ModelTurn
 import dev.jetstream.core.agent.Part
+import dev.jetstream.core.agent.Provider
 import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.SystemPrompt
 import dev.jetstream.core.agent.Usage
@@ -51,7 +52,9 @@ import java.util.Base64
 
 /**
  * A conversation with Claude over the Messages API: streaming, a manual tool loop driven by the
- * caller, strict custom tools, prompt caching, and server-side refusal fallbacks.
+ * caller, strict custom tools, prompt caching, and server-side refusal fallbacks. OpenRouter
+ * serves the same API, so it is reached with the same client at a different address; the
+ * features only Anthropic offers are left out there.
  */
 class ClaudeModelSession(
     private val client: AnthropicClient,
@@ -62,41 +65,56 @@ class ClaudeModelSession(
 
     override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
         val params = request(turn)
-        val message = try {
+        val (message, cost) = try {
             runInterruptible(Dispatchers.IO) { stream(params, onText) }
         } catch (e: AnthropicException) {
             currentCoroutineContext().ensureActive()
-            throw ClaudeErrors.toModelException(e)
+            throw ClaudeErrors.toModelException(e, config.provider)
         }
         val stop = stopKind(message)
         if (stop == StopKind.REFUSAL || stop == StopKind.MAX_TOKENS) {
-            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message), usage(message))
+            return ModelTurn(text(message), emptyList(), stop, refusalDetail(message), usage(message, cost))
         }
         history = params.toBuilder().addMessage(message).build().messages()
-        return ModelTurn(text(message), toolCalls(message), stop, usage = usage(message))
+        return ModelTurn(text(message), toolCalls(message), stop, usage = usage(message, cost))
     }
 
-    private fun usage(message: BetaMessage): Usage = message.usage().let {
+    private fun usage(message: BetaMessage, cost: Double?): Usage = message.usage().let {
         Usage(
             inputTokens = it.inputTokens(),
             cacheReadTokens = it.cacheReadInputTokens().orElse(0L),
             cacheWriteTokens = it.cacheCreationInputTokens().orElse(0L),
             outputTokens = it.outputTokens(),
+            costUsd = cost,
         )
     }
 
-    private fun stream(params: MessageCreateParams, onText: (String) -> Unit): BetaMessage {
+    private fun number(value: JsonValue): Double? = try {
+        value.convert(Double::class.javaObjectType)
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /** The message, and the cost in dollars when the provider reports one (OpenRouter does, in the usage of the last event). */
+    private fun stream(params: MessageCreateParams, onText: (String) -> Unit): Pair<BetaMessage, Double?> {
         val accumulator = BetaMessageAccumulator.create()
+        var cost: Double? = null
         client.beta().messages().createStreaming(params).use { response ->
             response.stream().forEach { event ->
                 accumulator.accumulate(event)
                 event.contentBlockDelta().ifPresent { delta ->
                     delta.delta().text().ifPresent { onText(it.text()) }
                 }
+                event.messageStart().ifPresent { start ->
+                    start.message().usage()._additionalProperties()["cost"]?.let(::number)?.let { cost = it }
+                }
+                event.messageDelta().ifPresent { delta ->
+                    delta.usage()._additionalProperties()["cost"]?.let(::number)?.let { cost = it }
+                }
             }
         }
         return try {
-            accumulator.message()
+            accumulator.message() to cost
         } catch (e: IllegalStateException) {
             // The connection closed without an error before the final event arrived.
             throw ModelException(ModelErrorKind.NETWORK, "The connection dropped before Claude finished. Try again.", e)
@@ -106,17 +124,18 @@ class ClaudeModelSession(
     private fun request(turn: UserTurn): MessageCreateParams {
         val builder = MessageCreateParams.builder()
             .model(config.model)
-            .maxTokens(MAX_TOKENS)
+            .maxTokens(if (config.provider == Provider.OPENROUTER) OPENROUTER_MAX_TOKENS else MAX_TOKENS)
             .systemOfBetaTextBlockParams(listOf(BetaTextBlockParam.builder().text(SystemPrompt.TEXT).build()))
             .cacheControl(BetaCacheControlEphemeral.builder().build())
             .outputConfig(BetaOutputConfig.builder().effort(effort(config.effort)).build())
             .messages(history)
             .addUserMessageOfContentBlockParams(ClaudeContent.blocks(turn))
         TOOLS.forEach { builder.addTool(it) }
-        if (config.model in AgentConfig.FALLBACK_MODELS) {
+        val direct = config.provider == Provider.ANTHROPIC
+        if (direct && config.model in AgentConfig.FALLBACK_MODELS) {
             builder.addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01).fallbacksDefault()
         }
-        if (config.fastMode && config.model in AgentConfig.FAST_MODE_MODELS) {
+        if (direct && config.fastMode && config.model in AgentConfig.FAST_MODE_MODELS) {
             builder.speed(MessageCreateParams.Speed.FAST)
         }
         return builder.build()
@@ -151,8 +170,26 @@ class ClaudeModelSession(
         /** Streaming lifts the HTTP timeout concern, so the cap only has to be roomy. */
         const val MAX_TOKENS = 32_000L
 
-        fun create(apiKey: String, config: AgentConfig): ClaudeModelSession =
-            ClaudeModelSession(AnthropicOkHttpClient.builder().apiKey(apiKey).build(), config)
+        /**
+         * OpenRouter refuses a request unless the account could pay for every token of this cap,
+         * so a roomy cap locks out accounts with a small balance. Replies here are short.
+         */
+        const val OPENROUTER_MAX_TOKENS = 4_096L
+
+        /** The SDK adds /v1/messages to this. */
+        const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+
+        fun create(apiKey: String, config: AgentConfig): ClaudeModelSession {
+            val client = when (config.provider) {
+                Provider.ANTHROPIC -> AnthropicOkHttpClient.builder().apiKey(apiKey)
+                Provider.OPENROUTER -> openRouter(AnthropicOkHttpClient.builder(), apiKey)
+            }
+            return ClaudeModelSession(client.build(), config)
+        }
+
+        /** OpenRouter takes its key as a bearer token, and uses the title to label the app on its side. */
+        fun openRouter(builder: AnthropicOkHttpClient.Builder, apiKey: String): AnthropicOkHttpClient.Builder =
+            builder.baseUrl(OPENROUTER_BASE_URL).authToken(apiKey).putHeader("X-OpenRouter-Title", "JetStream")
 
         private val TOOLS: List<BetaTool> = ToolCatalog.all.map(ClaudeContent::tool)
 
@@ -232,35 +269,43 @@ internal object ClaudeContent {
 
 internal object ClaudeErrors {
     /** Most specific first, so each failure keeps the message a person can act on. */
-    fun toModelException(e: AnthropicException): ModelException = when (e) {
-        is UnauthorizedException ->
-            ModelException(ModelErrorKind.AUTH, "Anthropic rejected the API key. Check it in JetStream's settings.", e)
-        is PermissionDeniedException ->
-            ModelException(ModelErrorKind.PERMISSION, "This API key is not allowed to use the selected model.", e)
-        is PaymentRequiredException ->
-            ModelException(ModelErrorKind.PERMISSION, "The Anthropic account needs credit or a payment method.", e)
-        is NotFoundException ->
-            ModelException(ModelErrorKind.BAD_REQUEST, "The selected model was not found. Pick another in settings.", e)
-        is RateLimitException ->
-            ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
-        is OverloadedException ->
-            ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
-        is BadRequestException -> ModelException(
-            ModelErrorKind.BAD_REQUEST,
-            "The request was rejected: " + e.apiMessage().orElse("invalid request").take(200),
-            e,
-        )
-        is InternalServerException ->
-            ModelException(ModelErrorKind.SERVER, "Anthropic had a server error. Try again shortly.", e)
-        is AnthropicServiceException -> when (e.type().orElse(null)) {
-            ErrorType.RATE_LIMIT_ERROR -> ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
-            ErrorType.OVERLOADED_ERROR -> ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
-            ErrorType.AUTHENTICATION_ERROR ->
-                ModelException(ModelErrorKind.AUTH, "Anthropic rejected the API key. Check it in JetStream's settings.", e)
-            else -> ModelException(ModelErrorKind.UNKNOWN, "Anthropic returned an error (${e.statusCode()}).", e)
+    fun toModelException(e: AnthropicException, provider: Provider = Provider.ANTHROPIC): ModelException {
+        val who = provider.label
+        return when (e) {
+            is UnauthorizedException ->
+                ModelException(ModelErrorKind.AUTH, "$who rejected the API key. Check it in JetStream's settings.", e)
+            is PermissionDeniedException ->
+                ModelException(ModelErrorKind.PERMISSION, "This API key is not allowed to use the selected model.", e)
+            is PaymentRequiredException ->
+                ModelException(
+                    ModelErrorKind.PERMISSION,
+                    "The $who account needs credit or a payment method." +
+                        e.apiMessage().map { " $who says: " + it.take(240) }.orElse(""),
+                    e,
+                )
+            is NotFoundException ->
+                ModelException(ModelErrorKind.BAD_REQUEST, "The selected model was not found. Pick another in settings.", e)
+            is RateLimitException ->
+                ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
+            is OverloadedException ->
+                ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
+            is BadRequestException -> ModelException(
+                ModelErrorKind.BAD_REQUEST,
+                "The request was rejected: " + e.apiMessage().orElse("invalid request").take(200),
+                e,
+            )
+            is InternalServerException ->
+                ModelException(ModelErrorKind.SERVER, "$who had a server error. Try again shortly.", e)
+            is AnthropicServiceException -> when (e.type().orElse(null)) {
+                ErrorType.RATE_LIMIT_ERROR -> ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.", e)
+                ErrorType.OVERLOADED_ERROR -> ModelException(ModelErrorKind.OVERLOADED, "Claude is overloaded right now. Try again shortly.", e)
+                ErrorType.AUTHENTICATION_ERROR ->
+                    ModelException(ModelErrorKind.AUTH, "$who rejected the API key. Check it in JetStream's settings.", e)
+                else -> ModelException(ModelErrorKind.UNKNOWN, "$who returned an error (${e.statusCode()}).", e)
+            }
+            is AnthropicIoException ->
+                ModelException(ModelErrorKind.NETWORK, "Could not reach $who. Check the internet connection.", e)
+            else -> ModelException(ModelErrorKind.UNKNOWN, "Something went wrong talking to $who.", e)
         }
-        is AnthropicIoException ->
-            ModelException(ModelErrorKind.NETWORK, "Could not reach Anthropic. Check the internet connection.", e)
-        else -> ModelException(ModelErrorKind.UNKNOWN, "Something went wrong talking to Claude.", e)
     }
 }

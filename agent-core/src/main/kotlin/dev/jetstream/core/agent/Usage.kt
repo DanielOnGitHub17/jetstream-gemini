@@ -6,6 +6,8 @@ data class Usage(
     val cacheReadTokens: Long = 0,
     val cacheWriteTokens: Long = 0,
     val outputTokens: Long = 0,
+    /** What the provider says it charged, in US dollars, when it says. */
+    val costUsd: Double? = null,
 ) {
     val totalInputTokens: Long get() = inputTokens + cacheReadTokens + cacheWriteTokens
     val isEmpty: Boolean get() = totalInputTokens == 0L && outputTokens == 0L
@@ -15,6 +17,7 @@ data class Usage(
         cacheReadTokens + other.cacheReadTokens,
         cacheWriteTokens + other.cacheWriteTokens,
         outputTokens + other.outputTokens,
+        if (costUsd == null && other.costUsd == null) null else (costUsd ?: 0.0) + (other.costUsd ?: 0.0),
     )
 }
 

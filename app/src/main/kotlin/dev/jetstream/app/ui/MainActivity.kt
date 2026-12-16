@@ -52,23 +52,24 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         hasKey = hasKey,
                         onChange = app.settings::update,
-                        onSaveKey = app.settings::setApiKey,
+                        onSaveKey = { app.settings.setApiKey(it) },
                         onBack = { showSettings = false },
                         onSelfTest = { SelfTest.run(app.runtime) },
                     )
                 } else {
                     HomeScreen(
                         state = state,
-                        checklist = Checklist(serviceOn = service != null, micGranted = micGranted, hasKey = hasKey, demo = settings.engine == Engine.DEMO),
+                        checklist = Checklist(serviceOn = service != null, micGranted = micGranted, hasKey = hasKey, demo = settings.engine == Engine.DEMO, provider = settings.provider),
                         onEnableService = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onGrantMic = { requestMic.launch(Manifest.permission.RECORD_AUDIO) },
-                        onSaveKey = app.settings::setApiKey,
+                        onSaveKey = { app.settings.setApiKey(it) },
                         onSend = app.runtime::submit,
                         onStop = app.runtime::stop,
                         onMic = app.runtime::micPressed,
                         onNewConversation = app.runtime::newConversation,
                         onOpenSettings = { showSettings = true },
                         onDemoMode = { on -> app.settings.update { it.copy(engine = if (on) Engine.DEMO else Engine.CLAUDE) } },
+                        onProvider = { provider -> app.settings.update { it.copy(provider = provider) } },
                         onRunDemo = { app.runtime.runDemo(it) },
                         onConfirm = app.runtime::answerConfirmation,
                     )

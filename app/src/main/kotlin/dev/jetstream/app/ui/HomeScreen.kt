@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dev.jetstream.core.agent.Provider
 import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
@@ -53,7 +54,13 @@ import dev.jetstream.app.agent.Phase
 import dev.jetstream.app.agent.RuntimeState
 import dev.jetstream.app.agent.Speaker
 
-data class Checklist(val serviceOn: Boolean, val micGranted: Boolean, val hasKey: Boolean, val demo: Boolean) {
+data class Checklist(
+    val serviceOn: Boolean,
+    val micGranted: Boolean,
+    val hasKey: Boolean,
+    val demo: Boolean,
+    val provider: Provider = Provider.ANTHROPIC,
+) {
     val engineReady: Boolean get() = hasKey || demo
     val ready: Boolean get() = serviceOn && engineReady
 }
@@ -71,6 +78,7 @@ fun HomeScreen(
     onNewConversation: () -> Unit,
     onOpenSettings: () -> Unit,
     onDemoMode: (Boolean) -> Unit,
+    onProvider: (Provider) -> Unit,
     onRunDemo: (DemoScenario) -> Unit,
     onConfirm: (Boolean) -> Unit,
 ) {
@@ -91,7 +99,7 @@ fun HomeScreen(
             ) {
                 item { Header(onNewConversation, onOpenSettings) }
                 if (!checklist.serviceOn || !checklist.micGranted || !checklist.engineReady) {
-                    item { Onboarding(checklist, onEnableService, onGrantMic, onSaveKey, onDemoMode) }
+                    item { Onboarding(checklist, onEnableService, onGrantMic, onSaveKey, onDemoMode, onProvider) }
                 }
                 if (checklist.demo) {
                     item { DemoCard(checklist.serviceOn && !state.busy, onRunDemo, onDemoMode) }
@@ -128,6 +136,7 @@ private fun Onboarding(
     onGrantMic: () -> Unit,
     onSaveKey: (String) -> Unit,
     onDemoMode: (Boolean) -> Unit,
+    onProvider: (Provider) -> Unit,
 ) {
     Card {
         Text("Get set up", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -149,8 +158,8 @@ private fun Onboarding(
         var key by rememberSaveable { mutableStateOf("") }
         Step(
             done = checklist.engineReady,
-            title = if (checklist.demo) "Scripted demo selected, no API key needed" else "Add your Anthropic API key",
-            detail = "Stored encrypted on this device and sent only to api.anthropic.com.",
+            title = if (checklist.demo) "Scripted demo selected, no API key needed" else "Add your ${checklist.provider.label} API key",
+            detail = "Stored encrypted on this device and sent only to ${checklist.provider.host}.",
             action = null,
             onAction = {},
         )
@@ -158,13 +167,20 @@ private fun Onboarding(
             TextButton(onClick = { onDemoMode(true) }, modifier = Modifier.padding(start = 28.dp)) {
                 Text("No key yet? Watch a scripted demo instead")
             }
+            Row(Modifier.padding(start = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                Provider.entries.forEach { provider ->
+                    TextButton(onClick = { onProvider(provider) }, enabled = provider != checklist.provider) {
+                        Text(if (provider == checklist.provider) "Using ${provider.label}" else "Use ${provider.label}")
+                    }
+                }
+            }
             Row(Modifier.padding(start = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("sk-ant-…") },
+                    label = { Text(if (checklist.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.width(8.dp))

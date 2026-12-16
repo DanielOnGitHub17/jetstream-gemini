@@ -8,6 +8,7 @@ import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.settings.Engine
+import dev.jetstream.core.agent.Provider
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.core.agent.ElementFormatter
 import dev.jetstream.core.screen.CoordinateMapper
@@ -33,13 +34,15 @@ import java.io.IOException
  * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
- * the file and selects the Claude engine. The key is never logged.
+ * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
+ * The key is never logged.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
         if (intent.getBooleanExtra("import_key", false)) {
-            importKey(context)
+            val provider = if (intent.getStringExtra("provider") == "openrouter") Provider.OPENROUTER else Provider.ANTHROPIC
+            importKey(context, provider)
             return
         }
         intent.getStringExtra("speak")?.let { utterance ->
@@ -104,7 +107,7 @@ class SelfTestReceiver : BroadcastReceiver() {
         else -> value
     }
 
-    private fun importKey(context: Context) {
+    private fun importKey(context: Context, provider: Provider) {
         val file = File(context.getExternalFilesDir(null), KEY_FILE)
         val key = try {
             file.readText().trim()
@@ -119,9 +122,9 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         val settings = (context.applicationContext as JetStreamApp).settings
-        settings.setApiKey(key)
-        settings.update { it.copy(engine = Engine.CLAUDE) }
-        Log.i(TAG, "API key imported, Claude engine selected")
+        settings.update { it.copy(engine = Engine.CLAUDE, provider = provider) }
+        settings.setApiKey(key, provider)
+        Log.i(TAG, "${provider.label} API key imported, Claude engine selected")
     }
 
     private companion object {
