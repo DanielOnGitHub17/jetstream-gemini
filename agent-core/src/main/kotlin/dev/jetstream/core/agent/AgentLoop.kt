@@ -249,26 +249,21 @@ class AgentLoop(
             steps++
             val actStart = clock()
             val results = executeAll(reply.toolCalls)
+            // From here until the next request is accepted, a stop must still leave these answered.
+            owed = results
             val actMs = clock() - actStart
             if (steps >= config.stepCap) {
-                owed = results
                 timed(actMs, 0)
                 return AgentOutcome.StepLimit(steps)
             }
             // Something said meanwhile is still waiting to be dealt with, so this is not the end.
             if (injected.isEmpty()) finished(reply.toolCalls, results)?.let {
-                owed = results
                 timed(actMs, 0)
                 return AgentOutcome.Completed(it)
             }
             device.awaitIdle(config.quietMs, config.settleMs)
             timed(actMs, clock() - actStart - actMs)
-            val observation = try {
-                observe()
-            } catch (e: CancellationException) {
-                owed = results
-                throw e
-            }
+            val observation = observe()
             val last = results.last()
             turn = UserTurn(
                 toolResults = results.dropLast(1) + last.copy(parts = last.parts + observation),

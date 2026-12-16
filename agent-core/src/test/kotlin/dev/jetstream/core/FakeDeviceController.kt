@@ -78,7 +78,9 @@ class FakeDeviceController(
         return settingsPages
     }
 
-    override suspend fun awaitIdle(quietMs: Long, maxMs: Long) = Unit
+    var onIdle: suspend () -> Unit = {}
+
+    override suspend fun awaitIdle(quietMs: Long, maxMs: Long) = onIdle()
 
     var clockApp = true
 
