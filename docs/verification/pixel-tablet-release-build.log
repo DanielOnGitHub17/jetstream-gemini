@@ -1,0 +1,39 @@
+# Pixel Tablet emulator, Android 17. Minified release APK (app-release.apk, R8 + resource shrinking).
+# Everything below was driven through the app's own buttons.
+
+# 1. Settings > Diagnostics > Run device self-test
+I JetStream: SELFTEST start
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 23 elements, foreground dev.jetstream.app
+I JetStream: SELFTEST step 1 open_app {name=Settings} -> ok: Opened Settings.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 34 elements, foreground com.android.settings
+I JetStream: SELFTEST step 2 screenshot {} -> ok: Screenshot attached.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 34 elements, foreground com.android.settings
+I JetStream: SELFTEST step 3 swipe {x1=500, y1=600, x2=500, y2=250, duration_ms=300} -> ok: Done.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 34 elements, foreground com.android.settings
+I JetStream: SELFTEST step 4 pinch {center_x=500, center_y=400, start_distance=120, end_distance=420} -> ok: Done.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 34 elements, foreground com.android.settings
+I JetStream: SELFTEST step 5 press_key {key=back} -> ok: Pressed back.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 23 elements, foreground dev.jetstream.app
+I JetStream: SELFTEST step 6 press_key {key=home} -> ok: Pressed home.
+I JetStream: SELFTEST observed screenshot 1344x840 of display 2560x1600, 22 elements, foreground com.google.android.apps.nexuslauncher
+I JetStream: task ended: Completed
+I JetStream: SELFTEST RESULT PASS steps=6/6 failures=0 observations=7 outcome=Completed(text=Self-test finished.)
+
+# 2. Scripted demo from the home screen
+
+I JetStream: open_app -> Opened Settings.
+I JetStream: swipe -> Done.
+I JetStream: swipe -> Done.
+I JetStream: tap -> Done.
+I JetStream: tap -> Done.
+I JetStream: type_text -> Typed.
+I JetStream: wait -> Waited 1200 ms.
+I JetStream: press_key -> Pressed back.
+I JetStream: press_key -> Pressed back.
+I JetStream: press_key -> Pressed home.
+I JetStream: task ended: Completed
+
+# 3. A request with a made-up API key (saved, used, then removed). This line is from the first
+# release build of the session, which printed the outcome as a minified class name ("a4");
+# the log statement was changed afterwards and runs 1 and 2 above are from the rebuilt APK.
+I JetStream: task ended: a4, Anthropic rejected the API key. Check it in JetStream's settings.
