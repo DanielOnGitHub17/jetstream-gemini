@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
- * The floating pill (mic, status line, STOP), the plan checklist under it, and the full-screen touch-ripple layer. Both are
+ * The floating pill (mic, status line, STOP), under it what may have been meant for JetStream and the plan checklist, and the full-screen touch-ripple layer. Both are
  * accessibility overlays, so they need no extra permission and disappear with the service.
  */
 class OverlayController(
@@ -29,6 +29,7 @@ class OverlayController(
     private val onMic: () -> Unit,
     private val onStop: () -> Unit,
     private val onConfirm: (Boolean) -> Unit,
+    private val onOffer: (Boolean) -> Unit,
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
@@ -98,9 +99,47 @@ class OverlayController(
         maxWidth = dp(360)
         visibility = View.GONE
     }
+    private val offered = TextView(service).apply {
+        setTextColor(0xFFE2E8F0.toInt())
+        textSize = 16f
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        maxWidth = dp(260)
+    }
+
+    /** A row of its own, so that it never takes the place of STOP. */
+    private val offer = LinearLayout(service).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = dp(28).toFloat()
+            setColor(0xF20B1220.toInt())
+            setStroke(dp(1), 0xFF334155.toInt())
+        }
+        setPadding(dp(16), dp(8), dp(8), dp(8))
+        visibility = View.GONE
+        val words = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(service).apply {
+                text = "Was that for me?"
+                setTextColor(0xFF94A3B8.toInt())
+                textSize = 12f
+            })
+            addView(offered)
+        }
+        addView(words, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(16) })
+        val no = choice("No", 0xFF475569.toInt(), "No, ignore it", View.VISIBLE) { onOffer(false) }
+        addView(no, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(8) })
+        val yes = choice("Yes", MIC_IDLE, "Yes, do it", View.VISIBLE) { onOffer(true) }
+        addView(yes, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
+    }
     private val panel = LinearLayout(service).apply {
         orientation = LinearLayout.VERTICAL
         addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(
+            offer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) },
+        )
         addView(
             plan,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) },
@@ -150,9 +189,11 @@ class OverlayController(
     }
 
     /** While [confirming], Allow and Deny take the place of the mic and STOP so neither is hit by mistake. */
-    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean, steps: List<PlanItem>) {
+    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean, steps: List<PlanItem>, offer: String?) {
         status.text = text.ifBlank { IDLE_TEXT }
         plan.text = steps.joinToString("\n")
+        offer?.let { offered.text = it }
+        this.offer.visibility = if (offer == null) View.GONE else View.VISIBLE
         plan.visibility = if (steps.isEmpty()) View.GONE else View.VISIBLE
         stop.visibility = if (busy && !confirming) View.VISIBLE else View.GONE
         mic.visibility = if (confirming) View.GONE else View.VISIBLE
@@ -214,9 +255,15 @@ class OverlayController(
         }
     }
 
-    private fun choice(label: String, color: Int, onClick: () -> Unit) = TextView(service).apply {
+    private fun choice(
+        label: String,
+        color: Int,
+        description: String = "$label this action",
+        shown: Int = View.GONE,
+        onClick: () -> Unit,
+    ) = TextView(service).apply {
         text = label
-        contentDescription = "$label this action"
+        contentDescription = description
         setTextColor(0xFFFFFFFF.toInt())
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
@@ -226,7 +273,7 @@ class OverlayController(
             setColor(color)
         }
         setPadding(dp(18), 0, dp(18), 0)
-        visibility = View.GONE
+        visibility = shown
         setOnClickListener { onClick() }
     }
 

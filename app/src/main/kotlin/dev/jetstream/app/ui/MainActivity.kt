@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                         onForgetShortcuts = app.shortcuts::clear,
                         onBack = { showSettings = false },
                         onSelfTest = { SelfTest.run(app.runtime) },
+                        voice = app.voice,
                     )
                 } else {
                     HomeScreen(
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
                         onProvider = { provider -> app.settings.update { it.copy(provider = provider) } },
                         onRunDemo = { app.runtime.runDemo(it) },
                         onConfirm = app.runtime::answerConfirmation,
+                        onOffer = app.runtime::answerOffer,
                     )
                 }
             }

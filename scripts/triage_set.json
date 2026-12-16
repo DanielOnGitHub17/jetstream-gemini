@@ -54,6 +54,65 @@
    "request": "Search Maps for coffee shops near me",
    "plan": [],
    "doing": "Typing in the search box"
+  },
+  "idle": {
+   "moment": "idle"
+  },
+  "idle_dark": {
+   "moment": "idle",
+   "recent": [
+    {
+     "request": "turn on dark mode",
+     "reply": "Dark mode is on.",
+     "seconds_ago": 5
+    }
+   ],
+   "active_seconds_ago": 5
+  },
+  "idle_timer": {
+   "moment": "idle",
+   "recent": [
+    {
+     "request": "set a timer for ten minutes",
+     "reply": "The timer is set for 10 minutes.",
+     "seconds_ago": 8
+    }
+   ],
+   "active_seconds_ago": 8
+  },
+  "idle_old": {
+   "moment": "idle",
+   "recent": [
+    {
+     "request": "turn on dark mode",
+     "reply": "Dark mode is on.",
+     "seconds_ago": 240
+    }
+   ],
+   "active_seconds_ago": 240
+  },
+  "ask_tunde": {
+   "moment": "asking",
+   "question": "There are two chats called Tunde. Do you mean Tunde Work or Tunde Cousin?"
+  },
+  "ask_time": {
+   "moment": "asking",
+   "question": "What time should the alarm be?"
+  },
+  "ask_send": {
+   "moment": "asking",
+   "question": "Should I send \"Running ten minutes late\" to Ada?"
+  },
+  "idle_asked": {
+   "moment": "idle",
+   "recent": [
+    {
+     "request": "find me a plumber",
+     "reply": "Here are three near you. Do you want me to call the first one?",
+     "seconds_ago": 4
+    }
+   ],
+   "active_seconds_ago": 4
   }
  },
  "utterances": [
@@ -564,6 +623,548 @@
     "IGNORE",
     "UNSURE",
     "NEW_GOAL"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "turn on dark mode",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "I should really turn on dark mode at some point",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "what's the weather in Lagos tomorrow",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "did you see the weather in Lagos, it was crazy",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "send Ada a message saying I'm on my way",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "I sent Ada a message saying I was on my way",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "open Spotify and play some jazz",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "we were listening to jazz on Spotify all evening",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "set an alarm for six thirty",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "my alarm goes off at six thirty every single day",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "can you find a cheap flight to Accra for next Friday",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "she found a cheap flight to Accra for next Friday",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "take a screenshot",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "just take a screenshot and send it to me when you get home",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "remind me to call the dentist tomorrow at nine",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "I have to remember to call the dentist",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "how do I get to the station from here",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "turn left at the station and then keep going",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "turn the brightness down a bit",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "can you turn that down, I'm trying to sleep",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "call me when you get there",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "close the door please",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "Emma, put the tablet down and eat your dinner",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "where did I put my keys",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "okay so first I'll do the laundry and then I'll open the email",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "I wonder if this thing can read my messages out",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "he told me to turn off the notifications and I said no",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "you have to open settings and then tap display",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "to activate, open the app and turn on notifications today",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "good evening, here are tonight's headlines",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "call now and get fifty percent off your first order",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "Captain, set a course for the nearest star system",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "yes mum, I'll send it to you tonight",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "did you turn on the dishwasher",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "play it again",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "and the",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "this assistant is actually really good, it turned on dark mode by itself",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "search for a plumber near me",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "what's on my calendar today",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "what are you doing today",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle_dark",
+   "said": "and bluetooth as well",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle_dark",
+   "said": "actually turn it back off",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_dark",
+   "said": "oh that looks so much better, look",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle_timer",
+   "said": "make it fifteen",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_timer",
+   "said": "make it fifteen people, my cousins are coming too",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle_timer",
+   "said": "ten minutes and then we have to leave, okay",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle_old",
+   "said": "turn it back off",
+   "expect": [
+    "REQUEST",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle_old",
+   "said": "yeah turn it off, it's burning",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "the one from work",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "the second one",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "my cousin",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "I was just talking to Tunde about it",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "no wait, send it to Ada instead",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "dinner's in five minutes",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "ask_tunde",
+   "said": "coming, just a second",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "ask_time",
+   "said": "half past six",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_time",
+   "said": "I don't mind, whenever",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_time",
+   "said": "what time does the shop close",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "ask_time",
+   "said": "the train leaves at seven, doesn't it",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "ask_time",
+   "said": "forget it, I don't need one",
+   "expect": [
+    "STOP",
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_send",
+   "said": "yes",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_send",
+   "said": "no, say fifteen minutes",
+   "expect": [
+    "ANSWER"
+   ]
+  },
+  {
+   "task": "ask_send",
+   "said": "yeah I saw that too, it was hilarious",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "ask_send",
+   "said": "yes, I'll be there in a minute, mum",
+   "expect": [
+    "IGNORE",
+    "UNSURE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "jet stream what's the weather tomorrow",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "JetStream find me a plumber",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "JetStream opened the wrong app again",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "jet streams move storms across the Atlantic",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "okay that dream was so weird",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "okay just stream it on the television",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "hey that screen is cracked",
+   "expect": [
+    "IGNORE"
+   ]
+  },
+  {
+   "task": "idle",
+   "said": "ok set screen brightness to fifty percent",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "yes",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "no, the second one",
+   "expect": [
+    "REQUEST"
+   ]
+  },
+  {
+   "task": "idle_asked",
+   "said": "yes, coming, put the kettle on",
+   "expect": [
+    "IGNORE"
    ]
   }
  ]

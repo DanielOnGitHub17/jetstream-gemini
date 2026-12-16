@@ -319,6 +319,11 @@ as unsure, so nothing is dropped by a timeout.
 `scripts/triage_eval.py`); two are settled by local rules before any model is asked. Latency is
 from a desktop script that opens a new connection per call, so the app should do a little better.
 
+The figures are for speech during a task, whose prompt and request text have not changed since. Two
+more of the 70 are now settled by local rules. The script also covers 59 sentences heard while idle
+and 16 while a question waits. **No model has been scored on those yet**, because it costs API credit.
+`python scripts/triage_eval.py --check` validates the set without calling a model.
+
 | Judge | Right | Commands dropped | False interruptions | Median | p90 | Cost per 1,000 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Haiku 5.5 | 67 of 70 (96%) | 1 | 0 | 815 ms | 1022 ms | $0.07 |
@@ -338,6 +343,16 @@ yeah" was ignored (936 ms), "she said she is coming on Friday" was ignored (703 
 leave bluetooth alone" was labelled a correction (921 ms) and the Bluetooth switch, queued in the
 same batch, was not run. The task finished with the other two goals done. A real room with real
 voices has not been tried.
+
+What this adds to a spoken request while idle, from the code and not measured on a device:
+
+| Heard while idle | Added before the task starts |
+| --- | --- |
+| A plain command, "Hey JetStream" first, or the first sentence after a tap on the microphone | No model request |
+| Anything else | One request to the judge. About as long as in the table above, since the request is of a similar size. After 1.5 s JetStream gives up and asks "Was that for me?" |
+| With a voice profile | At most 0.4 s of waiting for the comparison, which runs while the judge is asked |
+
+See [listening.md](listening.md) for what is decided and why.
 
 ## Voice
 
@@ -453,7 +468,7 @@ Deepgram is the one to try first, as an optional provider behind its own key.
 
 - Do Not Disturb on the tablet is still the slow figure until Do Not Disturb access is granted there (Settings > Direct controls); the direct route has only been timed on the emulator.
 - `start_intent`, `media_key`, `set_clipboard`, the flashlight and the ring and alarm volumes are unit-tested but were not exercised on a device.
-- GPT-Live and speech sorting have only heard synthesized or injected speech.
+- GPT-Live and speech sorting have only heard synthesized or injected speech. Sorting of idle speech and of answers has not been scored on any model.
 - The real tablet was measured once per task.
 - Learned shortcuts have not run on a device. A screen whose text changes by itself (a list of networks, a song title, a suggestion card) never matches, so requests that pass through one always go to the model. How often everyday requests do match is unknown.
 - Only requests in English are learned, because a request has to start with a known command word.

@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Scores models at sorting mid-task speech, on the labelled set in triage_set.json.
+"""Scores models at telling speech meant for JetStream from everything else, on the labelled set in triage_set.json.
 
+  python scripts/triage_eval.py --check
   python scripts/triage_eval.py --model claude-haiku-5-5
   python scripts/triage_eval.py --model gpt-6-luna
   python scripts/triage_eval.py --model typesafe/jev-1.13
 
-The prompt and the rules that need no model are read from the app's own Triage.kt, so this
-measures what ships. Keys come from the environment or the repository's .env file
+The set covers speech heard while idle, during a task and while a question waits; each is scored
+on its own, and --moment picks one. --check sends nothing and needs no key: it checks the set and
+the rules that need no model, and with --show prints what a model would be sent.
+
+The prompts and the rules that need no model are read from the app's own Kotlin, so this measures
+the sorting that ships. It does not cover what Attention.kt settles before asking a model while
+idle: "hey JetStream", a tap on the microphone and plain commands. Keys come from the environment or the repository's .env file
 (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_KEY or OPENROUTER_API_KEY) and are never printed.
 """
 import argparse, json, os, re, statistics, sys, time, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KOTLIN = os.path.join(ROOT, "agent-core/src/main/kotlin/dev/jetstream/core/agent")
-LABELS = ["IGNORE", "STOP", "PAUSE", "RESUME", "QUESTION", "CORRECTION", "NEW_GOAL", "UNSURE"]
-COMMANDS = {"STOP", "CORRECTION", "NEW_GOAL", "PAUSE", "RESUME", "QUESTION"}
+KOTLIN = os.path.join(ROOT, "agent-core/src/main/kotlin/dev/jetstream/core")
+PROMPTS = {"working": "PROMPT", "idle": "IDLE_PROMPT", "asking": "ASKING_PROMPT"}
+# For each moment, what it costs to be wrong: acting on side talk, and losing what was meant for JetStream.
+ACTING = {"working": {"CORRECTION", "STOP"}, "idle": {"REQUEST"}, "asking": {"ANSWER", "STOP"}}
 JEV_FLOOR = 0.9
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.0, 5.0), "typesafe/jev-1.13": (0.042, 0.0)}
 
@@ -39,40 +46,71 @@ def kotlin(name):
     return open(os.path.join(KOTLIN, name), encoding="utf-8").read()
 
 
-def prompt():
-    return re.search(r'const val PROMPT = """(.*?)"""', kotlin("Triage.kt"), re.S).group(1)
+def prompt(moment):
+    return re.search(r'const val ' + PROMPTS[moment] + r' = """(.*?)"""', kotlin("agent/Triage.kt"), re.S).group(1)
+
+
+def labels(system):
+    return re.findall(r"^([A-Z_]+): ", system, re.M)
 
 
 def local_rules():
     words = lambda text: set(re.findall(r'"([^"]+)"', text))
-    spoken = kotlin("SpokenCommand.kt")
+    spoken, triage = kotlin("agent/SpokenCommand.kt"), kotlin("agent/Triage.kt")
     commands = {label: words(re.search(label + r" to setOf\((.*?)\)", spoken, re.S).group(1)) for label in ("STOP", "PAUSE", "RESUME")}
-    backchannel = words(re.search(r"BACKCHANNEL = setOf\((.*?)\)\n", kotlin("Triage.kt"), re.S).group(1))
+    hums = words(re.search(r"HUMS = setOf\((.*?)\)\n", triage, re.S).group(1))
+    murmurs = hums | words(re.search(r"BACKCHANNEL = HUMS \+ setOf\((.*?)\n        \)", triage, re.S).group(1))
+    stopping = words(re.search(r"STOPPING = setOf\((.*?)\)\n", kotlin("attention/Attention.kt"), re.S).group(1))
+    never_mind = words(re.search(r"NEVER_MIND = setOf\((.*?)\)\n", kotlin("attention/Attention.kt"), re.S).group(1))
 
-    def local(said):
+    def command(said):
         plain = re.sub(r" +", " ", re.sub(r"[^a-z ]", "", said.lower())).strip()
-        for prefix in ("okay ", "ok "):
-            if plain.startswith(prefix):
-                command = plain[len(prefix):]
-                break
-        else:
-            command = plain
-        command = command[:-7] if command.endswith(" please") else command
-        for label, group in commands.items():
-            if command in group:
-                return label
-        spaced = re.sub(r" +", " ", re.sub(r"[^a-z]", " ", said.lower())).strip()
-        return "IGNORE" if not spaced or spaced in backchannel else None
+        plain = plain.removeprefix("okay ").removeprefix("ok ").removesuffix(" please")
+        return next((label for label, group in commands.items() if plain in group), None)
+
+    def local(task, said):
+        """What the app decides without a model, or None."""
+        moment = task.get("moment", "working")
+        spaced = re.sub(r" +", " ", re.sub(r"[^a-z']", " ", said.lower())).strip()
+        each = spaced.split()
+        if command(said) == "STOP" or ("stop" in each and set(each) <= stopping):
+            return "STOP"
+        while each and each[0] in hums:
+            each.pop(0)
+        hum = not spaced or spaced in hums
+        if moment == "asking":
+            return "IGNORE" if hum or command(said) == "PAUSE" else None
+        murmur = "IGNORE" if hum or not each or " ".join(each) in murmurs else None
+        if moment == "idle":
+            if hum or command(said) == "PAUSE" or spaced in never_mind:
+                return "IGNORE"
+            # "Yes" means something only when the last reply ended in a question.
+            last = task.get("recent", [])[-1:]
+            asked = last and last[0]["reply"].endswith("?") and last[0]["seconds_ago"] < 30
+            return None if asked else "IGNORE" if command(said) else murmur
+        return command(said) or murmur
     return local
 
 
 def describe(task, said):
-    lines = ["Task the user gave: " + task["request"]]
-    if task["plan"]:
-        lines.append("Plan:")
-        lines += [f"- [{status}] {title}" for status, title in task["plan"]]
-    if task["doing"]:
-        lines.append("Doing right now: " + task["doing"])
+    """The same text as Triage.describe in the app."""
+    moment = task.get("moment", "working")
+    if moment == "idle":
+        lines = ["JetStream is idle: no task is running."]
+    elif moment == "asking":
+        lines = [f'JetStream\'s question: "{task["question"]}"']
+    else:
+        lines = ["Task the user gave: " + task["request"]]
+        if task["plan"]:
+            lines.append("Plan:")
+            lines += [f"- [{status}] {title}" for status, title in task["plan"]]
+        if task["doing"]:
+            lines.append("Doing right now: " + task["doing"])
+    if task.get("recent"):
+        lines.append("Earlier:")
+        lines += [f'- {r["seconds_ago"]} s ago, asked "{r["request"]}", ended with "{r["reply"]}"' for r in task["recent"]]
+    if "active_seconds_ago" in task:
+        lines.append(f'JetStream last said something {task["active_seconds_ago"]} s ago.')
     lines.append(f'Heard: "{said}"')
     return "\n".join(lines)
 
@@ -111,53 +149,89 @@ def jev(model, system, text):
                      {"model": model, "state": text, "questions": {"kind": {
                          "type": "choice", "instructions": system.split("\n\n")[0], "criteria": criteria}}})
     answer = reply.get("answers", {}).get("kind", {})
-    label = answer.get("choice") if answer.get("choice") in LABELS else "UNSURE"
-    # Jev says how sure it is, so the fail-safe is applied here: an unsure IGNORE or interruption is passed on instead.
-    if label in ("IGNORE", "CORRECTION", "STOP") and answer.get("probabilities", {}).get(label, 0) < JEV_FLOOR:
+    label = answer.get("choice") if answer.get("choice") in criteria else "UNSURE"
+    # Jev says how sure it is, so the fail-safe is applied here, as JevJudge does: acting needs a sure answer, and so does dropping speech during a task.
+    to_be_sure = {"CORRECTION", "STOP", "REQUEST", "ANSWER"} | ({"IGNORE"} if "CORRECTION" in criteria else set())
+    if label in to_be_sure and answer.get("probabilities", {}).get(label, 0) < JEV_FLOOR:
         label = "UNSURE"
     usage = reply.get("usage", {})
     return label, ms, usage.get("prompt_tokens", usage.get("input_tokens", 0)), 0
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--show", action="store_true", help="list every miss")
-    args = parser.parse_args()
-    call = jev if "jev" in args.model else openai if args.model.startswith("gpt") else anthropic
-    data = json.load(open(os.path.join(ROOT, "scripts/triage_set.json"), encoding="utf-8"))
-    system, local = prompt(), local_rules()
-    right = dropped = false_alarm = locally = tokens_in = tokens_out = 0
+def score(moment, rows, tasks, model, call, show):
+    system, local = prompt(moment), local_rules()
+    offered = labels(system)
+    right = lost = wrongly = locally = tokens_in = tokens_out = 0
     times, misses = [], []
-    for row in data["utterances"]:
-        got = local(row["said"])
+    for row in rows:
+        got = local(tasks[row["task"]], row["said"])
         if got:
             locally += 1
+        elif call is None:
+            if show:
+                print(describe(tasks[row["task"]], row["said"]) + f'\n  -> {"/".join(row["expect"])}\n')
+            continue
         else:
-            reply, ms, t_in, t_out = call(args.model, system, describe(data["tasks"][row["task"]], row["said"]))
-            words = re.sub(r"[^A-Z_]", "", (reply.strip().splitlines() or [""])[0].upper())
-            got = words if words in LABELS else "UNSURE"
+            reply, ms, t_in, t_out = call(model, system, describe(tasks[row["task"]], row["said"]))
+            word = re.sub(r"[^A-Z_]", "", (reply.strip().splitlines() or [""])[0].upper())
+            got = word if word in offered else "UNSURE"
             times.append(ms)
             tokens_in += t_in
             tokens_out += t_out
         ok = got in row["expect"]
         right += ok
-        # The two mistakes that hurt: a command thrown away, and work interrupted for nothing.
-        if got == "IGNORE" and not ok and set(row["expect"]) <= COMMANDS | {"UNSURE"}:
-            dropped += 1
-        if got in ("CORRECTION", "STOP") and row["expect"] == ["IGNORE"]:
-            false_alarm += 1
+        lost += got == "IGNORE" and not ok
+        wrongly += got in ACTING[moment] and set(row["expect"]) <= {"IGNORE", "UNSURE"}
         if not ok:
             misses.append(f'  {got:<10} expected {"/".join(row["expect"]):<24} "{row["said"]}"')
-    n = len(data["utterances"])
-    price_in, price_out = PRICES.get(args.model, (0, 0))
-    cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-    times.sort()
-    print(f"{args.model}: {right}/{n} right ({100 * right / n:.0f}%), {dropped} commands dropped, {false_alarm} false interruptions; "
-          f"{locally} settled on the device, {len(times)} sent to the model: median {statistics.median(times):.0f} ms, "
-          f"90th percentile {times[int(len(times) * 0.9) - 1]:.0f} ms, ${cost / max(len(times), 1) * 1000:.3f} per 1000 utterances")
-    if args.show:
+    if call is None:
+        print(f"{moment}: {len(rows)} sentences, {locally} settled on the device ({right} rightly), {len(rows) - locally} would be sent")
+    else:
+        price_in, price_out = PRICES.get(model, (0, 0))
+        cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+        times.sort()
+        speed = f"median {statistics.median(times):.0f} ms, 90th percentile {times[int(len(times) * 0.9) - 1]:.0f} ms, " if times else ""
+        print(f"{model}, {moment}: {right}/{len(rows)} right ({100 * right / len(rows):.0f}%), {lost} meant for JetStream but ignored, "
+              f"{wrongly} side talk acted on; {locally} settled on the device, {len(times)} sent to the model: {speed}"
+              f"${cost / max(len(times), 1) * 1000:.3f} per 1000 utterances")
+    if misses and (show or call is None):
         print("\n".join(misses))
+    return not misses
+
+
+def check(data):
+    """Mistakes in the set itself: a label that its moment's prompt does not offer, or a sentence listed twice."""
+    problems, seen = [], set()
+    for row in data["utterances"]:
+        moment = data["tasks"][row["task"]].get("moment", "working")
+        unknown = set(row["expect"]) - set(labels(prompt(moment)))
+        if unknown or not row["expect"]:
+            problems.append(f'"{row["said"]}": {unknown or "no label"} cannot happen while {moment}')
+        if (row["task"], row["said"]) in seen:
+            problems.append(f'"{row["said"]}" is listed twice')
+        seen.add((row["task"], row["said"]))
+    return problems
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--model")
+    which.add_argument("--check", action="store_true", help="check the set and the rules that need no model; sends nothing")
+    parser.add_argument("--moment", choices=list(PROMPTS), help="only speech heard in this moment")
+    parser.add_argument("--show", action="store_true", help="list every miss")
+    args = parser.parse_args()
+    data = json.load(open(os.path.join(ROOT, "scripts/triage_set.json"), encoding="utf-8"))
+    problems = check(data)
+    if problems:
+        sys.exit("\n".join(problems))
+    call = None if args.check else jev if "jev" in args.model else openai if args.model.startswith("gpt") else anthropic
+    fine = True
+    for moment in [args.moment] if args.moment else PROMPTS:
+        rows = [row for row in data["utterances"] if data["tasks"][row["task"]].get("moment", "working") == moment]
+        fine &= score(moment, rows, data["tasks"], args.model, call, args.show)
+    if args.check and not fine:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

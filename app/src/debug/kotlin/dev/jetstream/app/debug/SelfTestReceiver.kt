@@ -3,11 +3,16 @@ package dev.jetstream.app.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.settings.Engine
+import dev.jetstream.app.voice.Ear
+import dev.jetstream.app.voice.VoiceIdentity
+import dev.jetstream.core.voice.Loudness
+import dev.jetstream.core.voice.VoiceMatch
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
@@ -17,6 +22,7 @@ import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.screen.ScreenshotSizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.jetstream.core.agent.ModelTurn
 import org.json.JSONArray
@@ -36,7 +42,10 @@ import java.io.IOException
  * With `--ez demo true` it runs the plan demo; `--es scenario search` picks the search demo, and
  * `--ez voice false` leaves out the plan demo's own simulated interruption so one can be sent by hand.
  * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
- * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
+ * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts, and `--es speaker same` or
+ * `different` says whose voice it is taken to be.
+ * With `--ez ear true` it records for ten seconds beside the recognizer and logs how loud each two seconds were, which
+ * shows whether this device lets both of them hear. Nothing is saved.
  * With `--ez warm true` it does what opening the microphone does to get ready for a request.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
  * With `--es live_wav request.wav` it opens a GPT-Live session and plays that file (24 kHz, 16-bit, mono, in
@@ -107,7 +116,12 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         intent.getStringExtra("speak")?.let { utterance ->
-            runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong())
+            val speaker = VoiceMatch.entries.firstOrNull { it.name.equals(intent.getStringExtra("speaker"), true) } ?: VoiceMatch.UNKNOWN
+            runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong(), speaker)
+            return
+        }
+        if (intent.getBooleanExtra("ear", false)) {
+            testEar()
             return
         }
         if (intent.getBooleanExtra("warm", false)) {
@@ -149,6 +163,21 @@ class SelfTestReceiver : BroadcastReceiver() {
             return
         }
         SelfTest.run(runtime, script)
+    }
+
+    private fun testEar() {
+        CoroutineScope(Dispatchers.Main).launch {
+            val ear = Ear()
+            ear.open()
+            repeat(5) {
+                val from = SystemClock.elapsedRealtime()
+                delay(2_000)
+                val heard = ear.between(from, SystemClock.elapsedRealtime())
+                val what = if (heard.all { it == 0.toShort() }) "nothing but zeros: this device did not share the microphone" else VoiceIdentity.describe(Loudness.of(heard))
+                Log.i(TAG, "EAR $what (${heard.size} samples)")
+            }
+            ear.close()
+        }
     }
 
     private fun dump() {

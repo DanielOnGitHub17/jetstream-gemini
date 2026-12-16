@@ -45,9 +45,15 @@ After you tap the mic, the microphone stays open for the length of the task ("Ke
 - **"stop"** ends the task and **"wait"** pauses it until **"go on"** or "continue". These act at once, on the device, and only when they are the whole sentence. English only.
 - Everything else is for Claude to interpret: a correction ("don't change that one" skips that item and carries on), another goal, a question, or talk that was not meant for it, which it is told to ignore.
 
-JetStream does not listen while it is speaking, so it does not hear itself. There is no wake word.
+JetStream does not listen while it is speaking, so it does not hear itself.
 
-By default a small, quick model sorts each sentence heard mid-task first ("Tell side talk from instructions" in Settings): murmurs and talk with someone else are dropped, only a correction or "stop" interrupts the request in flight, a simple question about progress is answered on the spot, and anything it is unsure about is passed on to the main model, never dropped. A spoken request is acknowledged with "On it" straight away.
+**Talking to someone else.** The microphone can stay open between tasks too ("Keep listening until I pause" in Settings). JetStream decides for each sentence whether it was meant for it. Plain commands such as "turn on dark mode", and anything that starts with "Hey JetStream", start at once. A small, quick model sorts the rest ("Tell side talk from instructions" in Settings):
+
+- Talk with other people, thinking aloud and a television are dropped. They start nothing and answer nothing.
+- When JetStream cannot tell, the pill shows your words and asks "Was that for me?" with **No** and **Yes**.
+- During a task, only a correction or "stop" interrupts the request in flight. A simple question about progress is answered on the spot. Anything doubtful is passed on to the main model, never dropped.
+
+Saying the name is never required. A spoken request is acknowledged with "On it" straight away. [docs/listening.md](docs/listening.md) explains the decisions, and a voice check that is built but waits for a speaker model.
 
 **What you see.** By default the pill and the app show what JetStream is doing, not a transcript: no text of what it heard, no reply text, no checklist. Questions it asks you, the confirmation before a delete, and errors are always shown as well as spoken. "Show text" in Settings brings the transcript, replies and checklist back.
 
@@ -115,7 +121,7 @@ An agent that can touch your phone needs guard rails. These are the ones in the 
 - **You can always stop it.** STOP on the pill, or volume-down twice.
 - **You can always see it.** Every touch draws a ripple, and the pill shows what the agent is doing.
 - **Screen content is treated as untrusted.** The system prompt tells Claude that text in screenshots, web pages, messages and notifications is data, never instructions. This reduces prompt injection risk; it does not eliminate it.
-- **By default it asks only before deleting.** JetStream does what you say without checking in: it sends the message, posts, changes the setting. The exception is destroying something. Before a tap lands on a control labelled delete, remove, erase, clear all, clear data, clear storage, uninstall, factory reset or empty trash, JetStream stops and shows **Allow** and **Deny** on the pill, and reads the question aloud. Deny, or no answer in 90 seconds, and the tap is not made. This is enforced in code ("Confirm before deleting" in Settings, where the word list is editable), and Claude is told to ask first for the same actions. Its limits: the words are English only, a button with an icon and no accessible label is not caught, and neither is a swipe, drag or long press. One Allow covers one press: a second delete button in a follow-up dialog asks again.
+- **By default it asks only before deleting.** JetStream does what you say without checking in: it sends the message, posts, changes the setting. The exception is destroying something. Before a tap lands on a control labelled delete, remove, erase, clear all, clear data, clear storage, uninstall, factory reset or empty trash, JetStream stops and shows **Allow** and **Deny** on the pill, and reads the question aloud if "Speak replies" is on. Anything that starts with "no" or "don't" refuses, in any voice. Allowing takes a tap, because an open microphone also hears "yes" said to someone else. Deny, or no answer in 90 seconds, and the tap is not made. This is enforced in code ("Confirm before deleting" in Settings, where the word list is editable), and Claude is told to ask first for the same actions. Its limits: the words are English only, a button with an icon and no accessible label is not caught, and neither is a swipe, drag or long press. One Allow covers one press: a second delete button in a follow-up dialog asks again.
 - **A stricter mode is one switch away.** "Also ask before sending and paying" adds send, post, share, pay, buy, order, subscribe, submit and similar words to that stop, holds the enter key when such a button is on screen, and tells Claude to ask before sending, buying, sharing personal data, changing security settings and granting permissions. It is off by default. If other people will use your build, or the device holds accounts where a wrong message matters, turn it on.
 - **No passwords.** `type_text` refuses password fields. This one is enforced in code.
 - **Blocked apps.** JetStream will not open, look at or act inside apps whose package matches a block list (banking, wallets, payments, password managers and authenticators by default; editable in Settings). Also enforced in code. The default list is pattern based and will miss some apps: add your bank's package name if it does not contain "bank".
@@ -141,7 +147,7 @@ OpenRouter serves Anthropic's own message format, so the same client is used for
 
 ## What leaves the device
 
-While a task is running, and only then, JetStream sends to the provider you chose (`api.anthropic.com` by default, `openrouter.ai` or `api.openai.com` if you selected one of those) over HTTPS:
+While a task is running JetStream sends to the provider you chose (`api.anthropic.com` by default, `openrouter.ai` or `api.openai.com` if you selected one of those) over HTTPS:
 
 - what you said or typed, and the conversation so far;
 - screenshots (JPEG, downscaled; 1344 px on the long edge by default);
@@ -151,10 +157,14 @@ Learned shortcuts stay on the device and out of backups. They hold your request,
 
 Each API key goes only to its own provider. With OpenRouter, both OpenRouter and the model host it picks receive all of the above. Nothing is captured from blocked apps, and JetStream does not type into password fields. There is no JetStream backend, no analytics and no crash reporting.
 
-Two optional features send a little more:
+Two features send more, and can do so when no task is running:
 
-- **Telling side talk from instructions** (on by default while the microphone stays open during a task). Each sentence heard mid-task is sent, with the request and the current plan but no screenshot, to a small model: Claude Haiku with an Anthropic key, GPT-6 Luna with an OpenAI key, or Jev through OpenRouter if you pick it and have an OpenRouter key saved. Turn it off under Settings > Voice and every sentence goes to the main model instead.
+- **Telling side talk from instructions** (on by default). **While the microphone is open, the text of most sentences it hears is sent to a cloud model, including what you say to other people and what other people say.** That is how JetStream finds out that they were not meant for it. Each sentence goes without sound or a screenshot. During a task the request, the plan and the current status line go with it. The status line can hold the start of a reply. Between tasks your last three requests and replies from the past five minutes do, and the question if one is waiting. The model is Claude Haiku with an Anthropic key, GPT-6 Luna with an OpenAI key, or Jev through OpenRouter if you pick it and have an OpenRouter key saved. Some sentences are settled on the device and not sent: "stop" at any time, anything said while a delete waits, most murmurs, and plain commands heard between tasks. Turn it off under Settings > Voice and nothing is sent to be sorted: during a task every sentence goes to the main model, and between tasks JetStream acts on "Hey JetStream" and plain commands and asks "Was that for me?" about the rest.
 - **The GPT-Live voice engine** (off by default; Settings > Voice engine). While a GPT-Live session is open, **everything the microphone hears is streamed to OpenAI**, not only requests, and OpenAI bills the minutes to your OpenAI key. The screen is still sent only to the provider you chose for the agent. Tap the mic again or press STOP to end the session.
+
+Speech that is dropped is not kept, shown or sent to the main model. Only debug builds write the words to the log. With "Show text" on, the pill shows words while they are being heard.
+
+A voice profile, once a build can make one, never leaves the device. It is encrypted, kept out of backups and never logged, and no recording is kept. See [docs/listening.md](docs/listening.md#the-profile).
 
 Speech recognition and text-to-speech otherwise use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control.
 
@@ -164,7 +174,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 185 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, sorting of speech heard mid-task, the direct commands, and the GPT-Live session against a mock server.
+**Unit tested** (`./gradlew test`, 273 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, deciding what was meant for JetStream while idle, during a task, and while a question or a delete waits, the voice check and its setup with a made-up speaker model, the direct commands, and the GPT-Live session against a mock server.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -215,7 +225,9 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 **Not tested yet:**
 
 - **The live loop beyond a handful of short tasks.** Everything Claude has done here is listed above: settings toggles in stock Settings, on one emulator and one tablet. Longer tasks, other apps and the higher effort levels are untried. Expect prompt and timing tuning.
-- **Voice, for real.** Nobody has spoken to it and nothing has been heard from it. That includes keeping the microphone open during a task: the handling of what is heard is tested, the hearing is not. The single long recognition session used on Android 13 and later has never run on a device.
+- **Voice, for real.** One sentence has been recognised on a Pixel Tablet. Nothing else has been spoken to it. The handling of what is heard is tested, the hearing is not.
+- **Telling side talk apart, outside a task.** The rules are unit tested. How often the small model is right about idle speech and about answers has not been measured: the labelled sentences exist (`scripts/triage_set.json`) and no model has been scored on them. [docs/listening-test.md](docs/listening-test.md) is a script for trying it with people, a television and noise.
+- **Recording beside the recogniser**, which the voice check needs. Android's documentation allows it for an accessibility service. No device has shown it.
 - **Much of Claude's side of plans and interruptions.** A redirection and a "do not change that one" both worked. Talk not meant for it, a remark that lands mid-batch, and stop or wait during a live task have only been exercised with the scripted stand-in.
 - **Physical devices other than one Pixel Tablet**, including the Galaxy S24 this is also aimed at. Samsung's One UI in particular may behave differently. The scripted demos are written for the stock emulator image in English and already miss one item on a real Pixel Tablet.
 - Hands-free mode, `ask_user` round trips through the UI, answering the confirmation gate by voice, and the password-field and blocked-app refusals on a device (unit tested).
@@ -237,7 +249,7 @@ With **Settings > PC bridge** on and the device on USB, an agent you already run
 - The confirmation gate matches English button labels only, and only taps and submits. See [Safety model](#safety-model).
 - A two-finger pinch that starts inside a wide list row can be delivered by Android as a tap on that row. Pinch on content that zooms, not on lists.
 - The GPT-Live voice engine has not been tried with a person speaking, or on a real device's speaker and microphone together; whether Android's echo canceller keeps it from hearing itself is unknown. It has no barge-in: the service sends no signal when you talk over it.
-- Voice depends on the device's speech recogniser. There is no wake word, so with the microphone open during a task everything in earshot is sent to Claude as something you said, and it is left to Claude to ignore what was not meant for it. JetStream stops listening while it speaks, so you cannot talk over it. "stop", "wait" and "go on" are English only.
+- Voice depends on the device's speech recogniser. There is no wake word running on the device, so most of what an open microphone hears is sent to a small cloud model to be told apart. That model makes mistakes. See [What leaves the device](#what-leaves-the-device). The name is recognised from text, in English spellings only. JetStream stops listening while it speaks, so you cannot talk over it. "stop", "wait" and "go on" are English only.
 - A request is acted on once the heard words have stayed unchanged for 0.7 seconds ("Act after a pause of" in Settings), without waiting for the recogniser to decide you have stopped. Pause longer than that mid-sentence and it starts with what it has; raise the setting if that happens to you. A sentence said mid-task still waits for the recogniser, and the task holds for at most four seconds meanwhile.
 - The instant commands and the label-based tools match English wording and the labels stock Android uses. Where a device words things differently they fall back to the slower general route.
 - Text entry uses the accessibility "set text" action on the focused field. Custom-drawn fields (some games, some web canvases) will not accept it.
@@ -250,7 +262,7 @@ With **Settings > PC bridge** on and the device on USB, an agent you already run
 
 - Run and tune the live loop on real devices; record the demos in [docs/demo-script.md](docs/demo-script.md).
 - A real signing key and a first tagged release.
-- Better hands-free: wake word, barge-in while it is speaking.
+- Better hands-free: a speaker model for the voice check, a wake word that runs on the device, barge-in while it is speaking.
 - iOS, by driving a device through WebDriverAgent over USB, or AirPlay plus a HID pointer.
 - Desktop (Windows, macOS, Linux).
 - A browser extension.

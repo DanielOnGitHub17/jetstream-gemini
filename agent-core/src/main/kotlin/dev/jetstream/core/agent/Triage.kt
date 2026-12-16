@@ -1,9 +1,11 @@
 package dev.jetstream.core.agent
 
+import dev.jetstream.core.attention.Moment
+import dev.jetstream.core.attention.Scene
+import dev.jetstream.core.within
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** What something heard during a task turned out to be. */
+/** What something heard turned out to be. Which of these are possible depends on the [Moment]; see [Triage.kinds]. */
 enum class SpeechKind {
     /** Not for the assistant: a murmur of agreement, filler, talk with someone else, a television. */
     IGNORE,
@@ -19,48 +21,60 @@ enum class SpeechKind {
 
     /** One more thing to do; the work in flight is still wanted. */
     NEW_GOAL,
+
+    /** Heard while idle: something JetStream is being asked to do now. */
+    REQUEST,
+
+    /** Heard while a question is waiting: the user's answer to it. */
+    ANSWER,
     UNSURE,
 }
 
 data class Verdict(val kind: SpeechKind, val answer: String? = null, val source: String = "local", val ms: Long = 0)
 
-/** What the judge is told about the running task. */
-data class TaskState(val request: String, val plan: List<PlanItem> = emptyList(), val doing: String = "")
-
 /** A fast model that sorts one utterance. Throws [ModelException] when it cannot be reached. */
 fun interface UtteranceJudge {
-    suspend fun judge(utterance: String, state: TaskState): Verdict
+    suspend fun judge(utterance: String, scene: Scene): Verdict
 }
 
 /**
- * Sorts what is heard while a task runs, so that only a real correction interrupts it. Words that
- * need no judgement are settled here; the rest go to [judge]. When the judge is missing, slow or
- * unsure the utterance is passed on to the task without interrupting it: a possible instruction
- * is never dropped, and work is never thrown away on a guess.
+ * Sorts one sentence. Words that need no judgement are settled here; the rest go to [judge]. When the judge is missing,
+ * slow or broken the answer is [SpeechKind.UNSURE], and what to do about that is decided in
+ * [dev.jetstream.core.attention.Attention], because it depends on what JetStream is in the middle of.
  */
 class Triage(private val judge: UtteranceJudge?, private val timeoutMs: Long = 1500) {
 
-    suspend fun classify(utterance: String, state: TaskState): Verdict {
-        local(utterance)?.let { return Verdict(it) }
+    suspend fun classify(utterance: String, scene: Scene): Verdict {
+        // "Yes" is a murmur only during a task: at any other time it may answer something.
+        if (scene.moment is Moment.Working) local(utterance)?.let { return Verdict(it) }
         judge ?: return Verdict(SpeechKind.UNSURE, source = "no judge")
         val started = System.nanoTime()
         fun ms() = (System.nanoTime() - started) / 1_000_000
         val verdict = try {
-            withTimeoutOrNull(timeoutMs) { judge.judge(utterance, state) }
+            within(timeoutMs) { judge.judge(utterance, scene) }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: ModelException) {
+        } catch (e: Exception) {
+            // Not only ModelException: a key with a stray character in it makes the HTTP client throw something else.
             return Verdict(SpeechKind.UNSURE, source = "judge failed", ms = ms())
         }
         return verdict?.copy(ms = ms()) ?: Verdict(SpeechKind.UNSURE, source = "judge timed out", ms = ms())
     }
 
     companion object {
-        private val BACKCHANNEL = setOf(
-            "mm", "mhm", "mm hmm", "mmhmm", "uh huh", "uh", "um", "hmm", "hm", "ah", "oh", "ok", "okay", "yeah", "yep", "yes",
+        private val HUMS = setOf("mm", "mhm", "mm hmm", "mmhmm", "uh huh", "uh", "um", "hmm", "hm", "ah", "oh", "wow")
+        private val BACKCHANNEL = HUMS + setOf(
+            "ok", "okay", "yeah", "yep", "yes",
             "right", "cool", "nice", "great", "good", "alright", "all right", "sure", "i see", "got it", "thanks", "thank you",
-            "wow", "oh okay", "oh ok", "okay cool", "okay good", "okay great", "sounds good", "perfect", "awesome",
+            "oh okay", "oh ok", "okay cool", "okay good", "okay great", "sounds good", "perfect", "awesome",
         )
+
+        /** The words alone, in lower case: "Mm-hmm." is "mm hmm". An apostrophe stays, so "don't" is one word. */
+        fun words(utterance: String): String =
+            utterance.lowercase().replace('’', '\'').map { if (it.isLetter() || it == '\'') it else ' ' }.joinToString("").trim().replace(Regex(" +"), " ")
+
+        /** A sound that answers nothing, even when a question is waiting. */
+        fun isHum(utterance: String): Boolean = words(utterance).let { it.isEmpty() || it in HUMS }
 
         /** The kinds that need no model: the spoken commands, and a murmur that is the whole utterance. English only. */
         fun local(utterance: String): SpeechKind? {
@@ -70,30 +84,59 @@ class Triage(private val judge: UtteranceJudge?, private val timeoutMs: Long = 1
                 SpokenCommand.RESUME -> return SpeechKind.RESUME
                 null -> Unit
             }
-            val said = utterance.lowercase().map { if (it.isLetter()) it else ' ' }.joinToString("").trim().replace(Regex(" +"), " ")
-            return if (said.isEmpty() || said in BACKCHANNEL) SpeechKind.IGNORE else null
+            // "Hmm, okay" is no more of a request than "okay" is.
+            val rest = words(utterance).split(' ').dropWhile { it in HUMS }.joinToString(" ")
+            return if (isHum(utterance) || rest.isEmpty() || rest in BACKCHANNEL) SpeechKind.IGNORE else null
         }
 
+        /** The labels that [prompt] offers for this moment. */
+        fun kinds(moment: Moment): Set<SpeechKind> = LABEL.findAll(prompt(moment)).mapTo(mutableSetOf()) { SpeechKind.valueOf(it.groupValues[1]) }
+
+        fun prompt(moment: Moment): String = when (moment) {
+            Moment.Idle -> IDLE_PROMPT
+            is Moment.Asking -> ASKING_PROMPT
+            else -> PROMPT
+        }
+
+        internal val LABEL = Regex("^([A-Z_]+): (.*)$", RegexOption.MULTILINE)
+
         /** Reads the judge's reply: a label on the first line, and for a question the answer on the second. */
-        fun parse(reply: String): Verdict {
+        fun parse(reply: String, moment: Moment): Verdict {
             val lines = reply.trim().lines().map { it.trim() }.filter { it.isNotEmpty() }
             val label = lines.firstOrNull()?.uppercase()?.filter { it.isLetter() || it == '_' }.orEmpty()
-            val kind = SpeechKind.entries.firstOrNull { it.name == label } ?: SpeechKind.UNSURE
+            val kind = kinds(moment).firstOrNull { it.name == label } ?: SpeechKind.UNSURE
             val answer = lines.drop(1).joinToString(" ").takeIf { kind == SpeechKind.QUESTION && it.isNotBlank() && it != "?" }
             // A question it could not answer from what it was told belongs to the model doing the task.
             return if (kind == SpeechKind.QUESTION && answer == null) Verdict(SpeechKind.NEW_GOAL, source = "judge")
             else Verdict(kind, answer, "judge")
         }
 
-        fun describe(state: TaskState, utterance: String): String = buildString {
-            append("Task the user gave: ").append(state.request.ifBlank { "(unknown)" }).append('\n')
-            if (state.plan.isNotEmpty()) {
-                append("Plan:\n")
-                state.plan.forEach { append("- [").append(it.status.name.lowercase()).append("] ").append(it.title).append('\n') }
+        /** During a task the judge gets the task alone, which is what its prompt was measured with. */
+        fun describe(scene: Scene, utterance: String): String = buildString {
+            when (val moment = scene.moment) {
+                Moment.Idle, is Moment.Confirming -> append("JetStream is idle: no task is running.\n")
+                is Moment.Working -> {
+                    append("Task the user gave: ").append(moment.request.ifBlank { "(unknown)" }).append('\n')
+                    if (moment.plan.isNotEmpty()) {
+                        append("Plan:\n")
+                        moment.plan.forEach { append("- [").append(it.status.name.lowercase()).append("] ").append(it.title).append('\n') }
+                    }
+                    if (moment.doing.isNotBlank()) append("Doing right now: ").append(moment.doing).append('\n')
+                }
+                is Moment.Asking -> append("JetStream's question: \"").append(moment.question.take(MAX_QUOTE)).append("\"\n")
             }
-            if (state.doing.isNotBlank()) append("Doing right now: ").append(state.doing).append('\n')
+            if (scene.moment !is Moment.Working) {
+                if (scene.recent.isNotEmpty()) append("Earlier:\n")
+                scene.recent.forEach {
+                    append("- ").append(it.secondsAgo).append(" s ago, asked \"").append(it.request.take(MAX_QUOTE)).append("\", ended with \"")
+                        .append(it.reply.take(MAX_QUOTE)).append("\"\n")
+                }
+                scene.activeSecondsAgo?.let { append("JetStream last said something ").append(it).append(" s ago.\n") }
+            }
             append("Heard: \"").append(utterance).append('"')
         }
+
+        private const val MAX_QUOTE = 160
 
         const val PROMPT = """You sort speech picked up by an open microphone while a phone assistant is carrying out a task for its user. Other people, a television, or the user thinking aloud may be audible. You are told the task, its plan, and one transcribed utterance. Reply with exactly one label on the first line and nothing else, except where noted.
 
@@ -107,5 +150,22 @@ NEW_GOAL: the user asks for something more, and what is under way is still wante
 UNSURE: it could be an instruction to the assistant but you cannot tell.
 
 Speech aimed at the assistant usually names something the assistant can do on the phone or refers to the task. Speech that fits a conversation between people, with no connection to the task or the phone, is IGNORE. When an utterance might be an instruction and might not, answer UNSURE, never IGNORE."""
+
+        const val IDLE_PROMPT = """You sort speech picked up by a microphone that is left open all day for JetStream, an assistant that operates this phone or tablet: it opens apps, changes settings, sends messages, sets alarms and timers, plays media, searches and reads the screen. JetStream is not doing anything at the moment. Most of what it hears is not for it: its user talks to other people, on calls and to themself, and other people, a television, a video or a radio may be audible. You are told what JetStream did recently and one transcribed utterance. Reply with exactly one label on the first line and nothing else.
+
+REQUEST: the user is telling or asking JetStream to do or find out something now. It is phrased as an order or a question to an assistant and is something a phone can do, or it is a short follow-up that only makes sense as a continuation of what JetStream has just done, or it answers a question at the end of JetStream's last reply.
+IGNORE: anything else. Talk with another person, even about phones, apps, settings or JetStream itself. Thinking aloud, a wish, a plan or a habit that orders nothing now. Telling what someone said. An order to a person, a child or a pet. Narration, dialogue, advertising or instructions from a television, a video or a call. A fragment with no clear instruction.
+UNSURE: it could well be a request to JetStream and could as well be meant for someone else.
+
+Naming something a phone can do is not enough: "I should really turn on dark mode at some point" is IGNORE, "turn on dark mode" is REQUEST. A sentence that calls JetStream by name and then tells or asks it something is REQUEST, and one that tells someone about JetStream is IGNORE. The name may be misspelt, as in "jet stream". The longer ago JetStream was last used, the less likely a follow-up is. A wrong REQUEST makes the phone act on a private conversation, and UNSURE only shows a button, so between those two answer UNSURE."""
+
+        const val ASKING_PROMPT = """You sort speech picked up by an open microphone while JetStream, an assistant that operates this phone, waits for its user to answer a question. The user may be talking to someone else meanwhile, and other people or a television may be audible. You are told the question and one transcribed utterance. Reply with exactly one label on the first line and nothing else.
+
+ANSWER: it answers the question, says the user does not know or does not mind, or tells JetStream to do something else instead.
+STOP: the user wants the whole task abandoned.
+IGNORE: not a reply to JetStream. Talk with another person, thinking aloud that settles nothing, a television, a fragment that does not fit the question.
+UNSURE: it could be the answer and could as well be meant for someone else.
+
+A short reply that fits the question, such as "yes", a name or "the second one", is ANSWER. Words that fit a conversation between people and not the question are IGNORE."""
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SpeedProfile
+import dev.jetstream.app.voice.VoiceIdentity
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
@@ -58,6 +59,7 @@ fun SettingsScreen(
     onForgetShortcuts: () -> Unit,
     onBack: () -> Unit,
     onSelfTest: () -> Unit,
+    voice: VoiceIdentity,
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -282,7 +284,7 @@ fun SettingsScreen(
                         settings.acknowledge,
                     ) { on -> onChange { it.copy(acknowledge = on) } }
                     Labelled("Tell side talk from instructions", settings.speechSorting.label)
-                    Hint("While a task runs the microphone hears everything. This sorts each sentence: murmurs and talk with other people are dropped, a correction interrupts, anything else is passed on without interrupting. The sentence and the task's checklist are sent to the model that sorts them.")
+                    Hint("An open microphone hears everything. This decides what was meant for JetStream, whether it is idle, working or waiting for an answer. Talk with other people is dropped, a correction interrupts, and when it cannot tell, JetStream asks \"Was that for me?\" on the pill. Most sentences are sent to the model that sorts them, with your last requests and replies and the checklist.")
                     dev.jetstream.app.settings.SpeechSorting.entries.forEach { choice ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -318,7 +320,7 @@ fun SettingsScreen(
                     }
                     Toggle(
                         "Keep listening until I pause",
-                        "Tap the mic once and it listens until you tap it again or press STOP: through requests, tasks, questions and silences. There is no wake word: while it is on, everything the device hears goes through its speech recognizer, and anything judged to be a request is sent to the model provider.",
+                        "Tap the mic once and it listens until you tap it again or press STOP: through requests, tasks, questions and silences. You need not say its name, though \"Hey JetStream\" first makes a request certain. While this is on, everything the device hears goes through its speech recognizer, and most of it to the model that tells side talk from instructions.",
                         settings.handsFree,
                     ) { on -> onChange { it.copy(handsFree = on) } }
                     Toggle(
@@ -329,6 +331,8 @@ fun SettingsScreen(
                         settings.keepListening,
                     ) { on -> onChange { it.copy(keepListening = on) } }
                 }
+
+                VoiceCard(voice)
 
                 Card {
                     Title("Blocked apps")
@@ -349,7 +353,7 @@ fun SettingsScreen(
                     Hint("By default JetStream just does what you ask, including sending messages, and stops for a yes only before deleting something.")
                     Toggle(
                         "Confirm before deleting",
-                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill.",
+                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
                         settings.confirmRisky,
                     ) { on -> onChange { it.copy(confirmRisky = on) } }
                     Toggle(
@@ -409,13 +413,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
 }

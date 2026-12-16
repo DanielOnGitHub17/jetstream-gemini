@@ -81,10 +81,11 @@ fun HomeScreen(
     onProvider: (Provider) -> Unit,
     onRunDemo: (DemoScenario) -> Unit,
     onConfirm: (Boolean) -> Unit,
+    onOffer: (Boolean) -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { CommandBar(state, checklist, onSend, onStop, onMic, onConfirm) },
+        bottomBar = { CommandBar(state, checklist, onSend, onStop, onMic, onConfirm, onOffer) },
     ) { padding ->
         val listState = rememberLazyListState()
         LaunchedEffect(state.transcript.size, state.transcript.lastOrNull()?.text?.length) {
@@ -298,6 +299,7 @@ private fun CommandBar(
     onStop: () -> Unit,
     onMic: () -> Unit,
     onConfirm: (Boolean) -> Unit,
+    onOffer: (Boolean) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val send = {
@@ -325,6 +327,18 @@ private fun CommandBar(
                     FilledTonalButton(onClick = { onConfirm(false) }) { Text("Deny") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { onConfirm(true) }) { Text("Allow") }
+                }
+            }
+            if (state.offer != null) {
+                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Was that for me?", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(state.offer, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    FilledTonalButton(onClick = { onOffer(false) }) { Text("No") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { onOffer(true) }) { Text("Yes") }
                 }
             }
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

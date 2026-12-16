@@ -13,11 +13,13 @@ import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.agent.SpeechKind
 import dev.jetstream.core.agent.StopKind
-import dev.jetstream.core.agent.TaskState
 import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.agent.UserTurn
 import dev.jetstream.core.agent.UtteranceJudge
 import dev.jetstream.core.agent.Verdict
+import dev.jetstream.core.attention.Exchange
+import dev.jetstream.core.attention.Moment
+import dev.jetstream.core.attention.Scene
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.triage.JevJudge
 import dev.jetstream.core.triage.OpenAiJudge
@@ -40,11 +42,14 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TriageTest {
-    private val state = TaskState("turn on dark theme", listOf(PlanItem("Dark theme", PlanStatus.IN_PROGRESS)), "Opening settings")
+    private val working = Moment.Working("turn on dark theme", listOf(PlanItem("Dark theme", PlanStatus.IN_PROGRESS)), "Opening settings")
+    private val state = Scene(working)
 
     @Test
     fun `murmurs and the spoken commands are settled without a model`() {
         assertEquals(SpeechKind.IGNORE, Triage.local("Mm-hmm."))
+        assertEquals(SpeechKind.IGNORE, Triage.local("Hmm, okay."))
+        assertNull(Triage.local("Hmm, turn it down"))
         assertEquals(SpeechKind.IGNORE, Triage.local("okay, cool"))
         assertEquals(SpeechKind.IGNORE, Triage.local("  "))
         assertEquals(SpeechKind.STOP, Triage.local("Stop!"))
@@ -56,12 +61,12 @@ class TriageTest {
 
     @Test
     fun `the judge's reply is read leniently, and what cannot be read is unsure`() {
-        assertEquals(SpeechKind.CORRECTION, Triage.parse("CORRECTION").kind)
-        assertEquals(SpeechKind.NEW_GOAL, Triage.parse(" new_goal.\n").kind)
-        assertEquals(Verdict(SpeechKind.QUESTION, "Turning on dark theme.", "judge"), Triage.parse("QUESTION\nTurning on dark theme."))
-        assertEquals(SpeechKind.NEW_GOAL, Triage.parse("QUESTION\n?").kind, "a question it cannot answer goes to the task's model")
-        assertEquals(SpeechKind.UNSURE, Triage.parse("I think this is background talk").kind)
-        assertEquals(SpeechKind.UNSURE, Triage.parse("").kind)
+        assertEquals(SpeechKind.CORRECTION, Triage.parse("CORRECTION", working).kind)
+        assertEquals(SpeechKind.NEW_GOAL, Triage.parse(" new_goal.\n", working).kind)
+        assertEquals(Verdict(SpeechKind.QUESTION, "Turning on dark theme.", "judge"), Triage.parse("QUESTION\nTurning on dark theme.", working))
+        assertEquals(SpeechKind.NEW_GOAL, Triage.parse("QUESTION\n?", working).kind, "a question it cannot answer goes to the task's model")
+        assertEquals(SpeechKind.UNSURE, Triage.parse("I think this is background talk", working).kind)
+        assertEquals(SpeechKind.UNSURE, Triage.parse("", working).kind)
     }
 
     @Test
@@ -69,6 +74,22 @@ class TriageTest {
         val text = Triage.describe(state, "not that one")
         assertTrue("turn on dark theme" in text && "[in_progress] Dark theme" in text && "Opening settings" in text)
         assertTrue(text.endsWith("Heard: \"not that one\""))
+    }
+
+    @Test
+    fun `the judge is told what came before, how long ago, and the question that is waiting`() {
+        val idle = Triage.describe(Scene(Moment.Idle, listOf(Exchange("turn on dark mode", "Dark mode is on.", 6)), activeSecondsAgo = 6), "and bluetooth too")
+        assertTrue("6 s ago" in idle && "turn on dark mode" in idle && "Dark mode is on." in idle, idle)
+        assertTrue("Which Tunde?" in Triage.describe(Scene(Moment.Asking("Which Tunde?")), "the first one"))
+    }
+
+    @Test
+    fun `a label that does not belong to the moment is unsure, so it cannot start or answer anything`() {
+        assertEquals(SpeechKind.REQUEST, Triage.parse("REQUEST", Moment.Idle).kind)
+        assertEquals(SpeechKind.UNSURE, Triage.parse("REQUEST", working).kind)
+        assertEquals(SpeechKind.UNSURE, Triage.parse("CORRECTION", Moment.Idle).kind)
+        assertEquals(SpeechKind.ANSWER, Triage.parse("answer", Moment.Asking("Which one?")).kind)
+        assertEquals(SpeechKind.UNSURE, Triage.parse("ANSWER", Moment.Idle).kind)
     }
 
     @Test
@@ -99,6 +120,18 @@ class TriageTest {
         val sent = ObjectMapper().readTree(server.takeRequest().body.readUtf8())
         assertEquals(8, sent["questions"]["kind"]["criteria"].size())
         assertEquals("choice", sent["questions"]["kind"]["type"].asText())
+        server.shutdown()
+    }
+
+    @Test
+    fun `while idle Jev needs to be confident to start something, and not to ignore it`() = runBlocking {
+        fun answer(choice: String, sure: Double) =
+            MockResponse().setBody("""{"answers":{"kind":{"type":"choice","choice":"$choice","probabilities":{"$choice":$sure}}}}""")
+        listOf(answer("REQUEST", 0.95), answer("REQUEST", 0.7), answer("IGNORE", 0.6)).forEach(server::enqueue)
+        val judge = JevJudge("k", "typesafe/jev-1.13", server.url("/api/v1/decisions").toString(), OkHttpClient())
+        assertEquals(listOf(SpeechKind.REQUEST, SpeechKind.UNSURE, SpeechKind.IGNORE), (1..3).map { judge.judge("x", Scene(Moment.Idle)).kind })
+        val offered = ObjectMapper().readTree(server.takeRequest().body.readUtf8())["questions"]["kind"]["criteria"].fieldNames().asSequence().toSet()
+        assertEquals(setOf("REQUEST", "IGNORE", "UNSURE"), offered)
         server.shutdown()
     }
 
