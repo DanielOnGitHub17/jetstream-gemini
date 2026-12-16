@@ -1,0 +1,195 @@
+# Performance
+
+How long JetStream takes, where the time goes, and what each change bought. Every number here was
+measured with [`scripts/benchmark.py`](../scripts/benchmark.py); nothing is estimated.
+
+## How it is measured
+
+The app times every step itself and keeps doing so in normal use:
+
+- After each task the transcript gets one line: total time, number of model requests, and the split
+  between the model, reading the screen, acting and waiting for the screen.
+- `adb logcat -s JetStream` has a `timing: step` line per model request (screenshot and element list,
+  time to the first byte of the reply, time to the full reply, time acting, time waiting for the screen,
+  input, cached and output tokens, the tools called), one line per action with its duration, a
+  `timing: task` line, and for speech a `voice:` line per utterance (below).
+
+The benchmark types four fixed requests through the debug receiver, each from the home screen in a
+new conversation, then checks the result from outside the app (`cmd uimode night`, the notification
+list, the element dump) and puts dark theme and Do Not Disturb back:
+
+1. `turn on dark theme`
+2. `open Settings and search for bluetooth`
+3. `turn on Do Not Disturb, then turn it off again`
+4. `open the Clock app and start a 10 second timer`
+
+```
+python scripts/benchmark.py --serial emulator-5554 --label "my run" --instant false --warm
+```
+
+`--model`, `--effort`, `--fast`, `--think`, `--long-edge` pick what is compared; `--instant false`
+sends every request to the model so the model path is what gets measured; `--warm` does what opening
+the microphone does a few seconds before a spoken request.
+
+All runs below are on the Pixel Tablet emulator (Android 17, 2560x1600, software rendering) on one
+PC, over home Wi-Fi, in December 2026. The emulator draws slowly: opening a settings page and
+re-theming it takes it two to three seconds, which shows up as "acting". A real tablet should spend
+less there; it has not been measured yet. Each configuration was run once or twice, so differences
+of a second or two between rows are noise, and "4 of 4" means four tasks, not a success rate.
+
+## Before
+
+`claude-fable-5-2`, low effort, the pipeline as it was (one screenshot per step, coordinates only,
+a fixed 0.6 s pause after every step):
+
+| Task | Result | Total s | Requests | Actions | Model s | Screen s | Acting s | Waiting s | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dark theme | ok | 22.6 | 8 | 7 | 13.0 | 3.4 | 1.8 | 4.3 | $0.25 |
+| search | ok | 17.7 | 4 | 4 | 8.6 | 2.2 | 5.1 | 1.8 | $0.15 |
+| Do Not Disturb | ok | 19.3 | 6 | 8 | 12.8 | 2.3 | 1.1 | 3.0 | $0.22 |
+| timer | ok | 14.2 | 4 | 5 | 8.4 | 1.2 | 2.8 | 1.8 | $0.15 |
+| **Sum** | | **73.8** | **22** | | 42.8 | 9.1 | 10.8 | 10.9 | **$0.77** |
+
+Per request: 1.4 s to the first byte, 1.9 s to the full reply, 0.4 s reading the screen, 0.5 s
+waiting. The model was 58% of the time, and the cost was not one slow request but the number of
+them: eight round trips to flip one switch. Prompt caching already worked inside a task (9.1k of
+12.1k input tokens per request read from cache).
+
+## After
+
+Same model and effort, model path only (`--instant false --warm`):
+
+| Task | Result | Total s | Requests | Actions | Model s | Screen s | Acting s | Waiting s | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| dark theme | ok | 6.9 | 1 | 3 | 2.6 | 0.3 | 4.0 | 0.0 | $0.09 |
+| search | ok | 14.2 | 3 | 4 | 6.2 | 1.5 | 5.2 | 1.2 | $0.10 |
+| Do Not Disturb | ok | 20.8 | 4 | 10 | 9.9 | 1.4 | 8.5 | 0.9 | $0.13 |
+| timer (fast mode run) | ok | 3.9 | 1 | 3 | 1.7 | 0.2 | 2.0 | 0.0 | $0.06 |
+| **Sum** | | **45.8** | **9** | | | | | | **about $0.35** |
+
+The first three rows are one standard-speed run. The timer row comes from the fast-mode run below,
+because the direct timer tool was added after the standard-speed run (which took 28.2 s and seven
+requests through the Clock app's own screens); at standard speed it should be a few tenths slower.
+
+With instant commands on, which is the default, "turn on dark theme" does not reach the model: 3.6 s,
+no request, no cost.
+
+Two tasks got much faster and two did not. Search and Do Not Disturb still need the model to look at
+a screen it could not predict (this Android version puts Do Not Disturb behind a "Modes" page whose
+"Turn on now" button is not in the accessibility tree at all), so they still take three or four
+round trips.
+
+## What each change bought
+
+In the order they went in. "Requests" is model round trips for the four tasks.
+
+| Change | Measured effect |
+| --- | --- |
+| Tools that act by label and check themselves: `open_settings`, `set_toggle`, `tap_text`, `scroll_to_text`; a prompt that asks for several actions per reply | Dark theme: 8 requests to 1. |
+| `finish`: the last call of a reply ends the task when every other call in it confirmed its own result | Removes the closing "done" request, about 2 s per task that qualifies. A reply that only ticks its own checklist, or includes a plain tap, does not qualify. |
+| Wait for the screen to go quiet (no accessibility events for 250 ms, capped at 1.5 s) instead of a fixed 600 ms | Waiting per request 0.50 s to about 0.25 s on still screens. |
+| Stop a batch at its first failed action | A failed lookup costs 1.2 s once, not once per remaining action, and nothing is tapped on a screen it was not chosen for. |
+| A cache breakpoint on the instructions and tools, and one shared HTTP client | A new task used to pay full price for 5.6k tokens and open a new connection. Now the first request of a task reads them from cache (6.3k of 8.5k tokens cached). |
+| Warm-up when the microphone opens and when the service starts: a one-token request that opens the connection and fills the cache | The first request after a cold start took 5 to 11 s; warmed, it took 1.8 to 2.6 s in three runs out of four. Cost: a cache write when cold (about 6 cents on Fable, a tenth of a cent on Haiku) that the task would otherwise have paid itself, a cache read when warm. |
+| `set_timer`, `set_alarm`, `open_url` through Android intents | Timer: 14 to 28 s and 4 to 7 requests down to 3.4 to 3.9 s and 1 request. |
+| Instant commands: "open X", "go home", "go back", and six common switches handled on the device | 3.6 s for dark theme with no model request. Falls back to the model when the device does not match. |
+| Approvals only before deleting | No direct timing effect in these tasks; it removes a spoken question and a wait from every send. It also uncovered a false stop: the keyboard's Delete key counted as a risky button when pressing enter. |
+
+Tried and not adopted:
+
+- **Smaller screenshots.** Long edge 1344, 1024 and 768 gave the same time to first byte (1.00,
+  1.01 and 0.99 s over 23, 21 and 21 requests on Haiku). Reading the screen took 0.67, 0.63 and
+  0.49 s, so the smallest size saves under 0.2 s a step. The default stays 1344, which reads small
+  text better; the slider in Settings is there for anyone who wants the trade.
+- **Text-only observation** (element list by default, screenshot on request). Taking the screenshot
+  is 0.2 to 0.3 s of each step, so that is the most it could save, and the Do Not Disturb page above
+  shows the price: its main button exists only in the picture. Not built.
+- **Acting while the reply is still streaming.** Replies here are about 150 tokens; the gap between
+  first byte and full reply is 0.4 to 1.1 s and the first action could start at most that much
+  sooner. Not built; it would also complicate what happens when you speak mid-reply.
+- **Turning thinking off on Haiku.** Quicker per request (1.4 s against 1.7 s) but it then finished
+  2 of 4, then 3 of 4 twice, by declaring tasks done early.
+
+## Models
+
+Model path only. "Verified" is how many of the four tasks the check outside the app confirmed.
+
+| Setup | Sum of 4 tasks | Requests | Per request: first byte / full reply | Verified | Cost |
+| --- | --- | --- | --- | --- | --- |
+| Fable 5.2, low effort, fast mode | 42.2 s | 9 | 1.5 s / 1.9 s | 4 of 4 | $0.57 |
+| Fable 5.2, low effort (default) | about 46 s (see "After") | 9 | 1.2 s / 2.3 s | 4 of 4 | about $0.35 |
+| Haiku 5.5, low effort, thinking on | 44.9 s | 10 | 1.0 to 1.8 s / 1.6 to 2.4 s | 3 of 4 | $0.02 |
+| Haiku 5.5, low effort, thinking off | 34.6 s (mean of 2 runs) | 10 | 1.0 s / 1.4 s | 3 of 4, twice | $0.02 |
+| Sonnet 5.5, low effort, thinking off between tools (before the timer tool) | 79.7 s | 19 | 2.1 s / 2.4 s | 4 of 4 | $0.16 |
+
+Earlier Haiku runs, before the timer tool, ranged from 57 s to 86 s for the same four tasks with
+thinking on: it is quick per request but takes more of them, and how many varies a lot from run to
+run. When it failed, it was by stopping early and saying it was done (searching for bluetooth turned
+into opening the Bluetooth page).
+
+**The default stays Fable 5.2 at low effort.** It is not the quickest per request, but it needs the
+fewest requests and did not skip steps, so its total is the same as Haiku's and the answer is right.
+The three profiles in Settings follow from this:
+
+- **Fastest**: Fable 5.2 in fast mode. About 0.4 s less per reply, at twice the price.
+- **Balanced** (default): Fable 5.2.
+- **Economy**: Haiku 5.5 with thinking on. About a twentieth of the price.
+
+Sonnet and Opus can still be picked by hand. Models from other providers (GPT, Gemini, a
+decision-only model for picking elements) were not measured in this round: the OpenRouter account
+had no credit. The provider seam is unchanged, so the same script can compare them once it does.
+
+## Voice
+
+JetStream uses Android's own `SpeechRecognizer` and `TextToSpeech`. There is no cloud voice model;
+which recognizer runs (on-device or the default one, which may use the network) is the device's
+choice and is printed in the log line below.
+
+None of this could be measured without someone speaking to the device, so the app measures it for
+you. After each utterance logcat has:
+
+```
+voice: speech 2140 ms, end-of-speech wait 700 ms, ended by words unchanged for 700 ms, on-device recognizer
+voice: final transcript to first action 1830 ms
+```
+
+The wait after your last word is the part settings can change. Recognizers decide for themselves
+when you have stopped, often one to two seconds after the last word, and are free to ignore the
+shorter silence lengths JetStream asks for. So JetStream now acts as soon as the words it is hearing
+have stayed unchanged for 0.7 s ("Act after a pause of" in Settings; 0 restores the old behaviour).
+The cost is that a longer pause mid-sentence starts the task with half a sentence. The numbers in the
+example above are an illustration of the format, not a measurement.
+
+### Would a streaming speech service help?
+
+Facts below are from each provider's documentation and pricing pages on 16 December 2026.
+
+| | Deepgram | OpenAI | Gemini Live |
+| --- | --- | --- | --- |
+| Streaming model | Nova-3, or Flux for voice agents | `gpt-live-transcribe` | `gemini-transcribe-live-1` |
+| Price per minute of audio | $0.0048 (Nova-3), $0.0065 (Flux) | $0.017 | about $0.004 to $0.006 |
+| End of speech | Server-side endpointing and a "speech final" flag | None for this model: the client must detect it | Not stated on the pages read |
+| Speaker labels while streaming | Add-on, $0.002 per minute | No | Not for the streaming model |
+| Latency figure published | No | No, only delay settings | No, only "low-latency" |
+| Needs | A Deepgram key | An OpenAI key | A Google key |
+
+What it would buy: partial words arriving steadily, an end-of-speech signal designed for
+conversation (Deepgram's is the only one of the three that provides it server-side), and one
+behaviour across devices instead of whatever recognizer the device ships. What it would cost: every
+second of microphone audio would leave the device for a third company for as long as the mic is
+open, which today's on-device recognition avoids; a second API key to set up; and a fraction of a
+cent per minute. Nothing on those pages promises better handling of background voices: speaker
+labels tell voices apart after the fact but do not pick out yours.
+
+Recommendation: not yet. Measure the two `voice:` lines on a real device first. If the end-of-speech
+wait is already near 0.7 s, voice is no longer the slow part and a streaming service would mostly
+add cost and exposure. If recognition quality or background voices turn out to be the problem,
+Deepgram is the one to try first, as an optional provider behind its own key.
+
+## Known gaps
+
+- Nothing here has been measured on a real device yet.
+- One or two runs per configuration. Model latency also varies by time of day.
+- The four tasks lean on system settings, which is where the direct tools help most. A task inside a
+  third-party app still costs a round trip per screen.
+- The label tools and instant commands match English wording and stock Android labels.

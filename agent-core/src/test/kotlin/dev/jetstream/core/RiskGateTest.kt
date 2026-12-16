@@ -20,7 +20,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RiskGateTest {
-    private val gate = RiskGate()
+    private val gate = RiskGate(RiskGate.DEFAULT_TERMS + RiskGate.STRICT_EXTRA_TERMS)
 
     private fun button(text: String, left: Float, top: Float, right: Float, bottom: Float, clickable: Boolean = true) =
         UiElement("button", text, Bounds(left, top, right, bottom), clickable = clickable)

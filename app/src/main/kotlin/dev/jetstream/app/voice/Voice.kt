@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -17,7 +20,12 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
-class VoiceInput(private val context: Context) {
+/**
+ * [settleMs] is how long the words on screen must stay unchanged before they are taken as the
+ * whole sentence, without waiting for the recognizer to decide the user has stopped. 0 waits for it.
+ */
+class VoiceInput(private val context: Context, private val settleMs: () -> Long = { 0 }) {
+    private val main = Handler(Looper.getMainLooper())
 
     val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) || onDevice
 
@@ -89,10 +97,23 @@ class VoiceInput(private val context: Context) {
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
         }
+        val settle = settleMs().takeIf { onSegment == null } ?: 0
+        var began = 0L
+        var lastWord = 0L
+        var latest = ""
+        var early: Runnable? = null
         try {
             return suspendCancellableCoroutine { continuation ->
-                fun finish(text: String?, error: Int? = null) {
-                    if (continuation.isActive) continuation.resume(text?.trim()?.takeIf { it.isNotEmpty() } to error)
+                fun finish(text: String?, error: Int? = null, how: String = "recognizer") {
+                    early?.let(main::removeCallbacks)
+                    if (!continuation.isActive) return
+                    val now = SystemClock.elapsedRealtime()
+                    if (text != null && began != 0L) {
+                        // The wait after the last word is the part of voice latency that settings can change.
+                        Log.i(TAG, "voice: speech ${now - began} ms, end-of-speech wait ${now - lastWord} ms, ended by $how, " +
+                            (if (onDevice) "on-device" else "default") + " recognizer")
+                    }
+                    continuation.resume(text?.trim()?.takeIf { it.isNotEmpty() } to error)
                 }
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onResults(results: Bundle) = finish(best(results))
@@ -101,14 +122,25 @@ class VoiceInput(private val context: Context) {
                         finish(null, error)
                     }
                     override fun onPartialResults(partialResults: Bundle) {
-                        best(partialResults)?.takeIf { it.isNotBlank() }?.let(onPartial)
+                        val partial = best(partialResults)?.takeIf { it.isNotBlank() } ?: return
+                        onPartial(partial)
+                        if (partial == latest) return
+                        latest = partial
+                        lastWord = SystemClock.elapsedRealtime()
+                        if (settle <= 0) return
+                        early?.let(main::removeCallbacks)
+                        early = Runnable { finish(latest, how = "words unchanged for $settle ms") }.also { main.postDelayed(it, settle) }
                     }
                     override fun onSegmentResults(segmentResults: Bundle) {
                         best(segmentResults)?.trim()?.takeIf { it.isNotEmpty() }?.let { onSegment?.invoke(it) }
                     }
                     override fun onEndOfSegmentedSession() = finish(null)
                     override fun onReadyForSpeech(params: Bundle?) = Unit
-                    override fun onBeginningOfSpeech() = onBegin()
+                    override fun onBeginningOfSpeech() {
+                        began = SystemClock.elapsedRealtime()
+                        lastWord = began
+                        onBegin()
+                    }
                     override fun onRmsChanged(rmsdB: Float) = Unit
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
                     override fun onEndOfSpeech() = Unit
@@ -118,11 +150,19 @@ class VoiceInput(private val context: Context) {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (onSegment == null) {
+                    // Recognizers are free to ignore these, and many do; the unchanged-words timer above does not depend on them.
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+                        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+                }
                 if (onSegment != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
                         .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SEGMENT_SILENCE_MS)
                 }
-                continuation.invokeOnCancellation { recognizer.cancel() }
+                continuation.invokeOnCancellation {
+                    early?.let(main::removeCallbacks)
+                    recognizer.cancel()
+                }
                 recognizer.startListening(intent)
             }
         } finally {
@@ -139,6 +179,7 @@ class VoiceInput(private val context: Context) {
         /** ERROR_LANGUAGE_NOT_SUPPORTED and ERROR_LANGUAGE_UNAVAILABLE. */
         val LANGUAGE_ERRORS = setOf(12, 13)
         const val SEGMENT_SILENCE_MS = 1200L
+        const val SILENCE_MS = 600L
     }
 }
 

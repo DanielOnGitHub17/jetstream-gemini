@@ -20,10 +20,16 @@ data class AgentConfig(
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val jpegQuality: Int = 80,
     val stepCap: Int = 40,
-    val settleMs: Long = 600,
+    /** The longest wait for the screen to stop changing after an action; a still screen ends it sooner. */
+    val settleMs: Long = 1500,
+    val quietMs: Long = 250,
     val maxElements: Int = 60,
     /** How long the loop holds off the next action while the user is in the middle of saying something. */
     val speechHoldMs: Long = 4000,
+    /** True tells the model to ask before sending, posting and paying as well as before deleting. */
+    val strictApprovals: Boolean = false,
+    /** Turns the model's thinking down as far as that model allows, for speed. */
+    val quickThinking: Boolean = true,
 ) {
     init {
         require(stepCap in 1..200) { "stepCap must be between 1 and 200" }
@@ -39,6 +45,12 @@ data class AgentConfig(
             "claude-opus-5-5",
             "claude-sonnet-5-5",
             "claude-haiku-5-5",
+        )
+
+        /** The `thinking.type` that switches thinking off, for the models that can; the rest always think. */
+        val THINKING_OFF: Map<String, String> = mapOf(
+            "claude-haiku-5-5" to "disabled",
+            "claude-sonnet-5-5" to "between_tools",
         )
 
         val FAST_MODE_MODELS: Set<String> = setOf("claude-fable-5-2", "claude-opus-5-5")

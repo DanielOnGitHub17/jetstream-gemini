@@ -1,9 +1,10 @@
 package dev.jetstream.core.tools
 
 import dev.jetstream.core.agent.PlanStatus
+import dev.jetstream.core.device.SettingsPage
 
 /** A tool definition: name, description and a strict JSON schema, as plain maps. */
-data class ToolSpec(val name: String, val description: String, val inputSchema: Map<String, Any>)
+data class ToolSpec(val name: String, val description: String, val inputSchema: Map<String, Any>, val strict: Boolean = true)
 
 object ToolCatalog {
     const val TAP = "tap"
@@ -20,10 +21,22 @@ object ToolCatalog {
     const val SCREENSHOT = "screenshot"
     const val ASK_USER = "ask_user"
     const val UPDATE_PLAN = "update_plan"
+    const val TAP_TEXT = "tap_text"
+    const val SET_TOGGLE = "set_toggle"
+    const val OPEN_SETTINGS = "open_settings"
+    const val SCROLL_TO_TEXT = "scroll_to_text"
+    const val FINISH = "finish"
+    const val SET_TIMER = "set_timer"
+    const val SET_ALARM = "set_alarm"
+    const val OPEN_URL = "open_url"
+
+    /** Links that only open something for the user to look at or finish; none of them sends or calls by itself. */
+    val URL_SCHEMES: List<String> = listOf("https", "http", "geo", "mailto", "sms", "smsto", "tel")
 
     val KEYS: List<String> = Key.entries.map { it.name.lowercase() }
     val PLAN_STATUSES: List<String> = PlanStatus.entries.map { it.wire }
     const val MAX_PLAN_ITEMS = 12
+    val SETTINGS_PAGES: List<String> = SettingsPage.entries.map { it.wire }
 
     private val number = mapOf("type" to "number")
     private val integer = mapOf("type" to "integer")
@@ -42,6 +55,73 @@ object ToolCatalog {
     private const val PX = "in pixels of the latest screenshot"
 
     val all: List<ToolSpec> = listOf(
+        ToolSpec(
+            OPEN_SETTINGS,
+            "Jump straight to a page of the system Settings app. Much faster than opening Settings and " +
+                "browsing or searching. Use page main for anything not listed.",
+            obj("page" to mapOf("type" to "string", "enum" to SETTINGS_PAGES)),
+        ),
+        ToolSpec(
+            SET_TOGGLE,
+            "Put a switch or checkbox in the wanted state by its label, e.g. \"Dark theme\". It finds the " +
+                "control on the current screen (waiting briefly for a page that is still opening), reads it, taps " +
+                "only if it has to, and confirms the new state in its result. May follow open_settings or " +
+                "open_app in the same turn.",
+            obj(
+                "label" to described(string, "The text beside the switch, as it reads on screen"),
+                "on" to described(boolean, "true to turn it on, false to turn it off"),
+            ),
+        ),
+        ToolSpec(
+            TAP_TEXT,
+            "Tap the button, row, tab or link with this label. Prefer it to tap whenever the target has " +
+                "visible text: it needs no coordinates and waits briefly for a screen that is still loading, so " +
+                "it can follow another action in the same turn.",
+            obj(
+                "text" to described(string, "The label, or the start of it. Case does not matter."),
+                "nth" to described(integer, "Which match to tap when several share the label, in reading order. Normally 1."),
+            ),
+        ),
+        ToolSpec(
+            SCROLL_TO_TEXT,
+            "Scroll the main list until an element with this label is on screen. The result says whether it was found.",
+            obj(
+                "text" to described(string, "The label to look for"),
+                "direction" to mapOf("type" to "string", "enum" to listOf("down", "up")),
+            ),
+        ),
+        ToolSpec(
+            SET_TIMER,
+            "Start a countdown timer in the clock app directly, without opening it. Confirms its own result.",
+            obj(
+                "seconds" to described(integer, "Length of the countdown in seconds, 1 to 86400"),
+                "label" to described(string, "A name for the timer, or an empty string"),
+            ),
+        ),
+        ToolSpec(
+            SET_ALARM,
+            "Set an alarm in the clock app directly, for the next time the clock reads this hour and minute. Confirms its own result.",
+            obj(
+                "hour" to described(integer, "Hour of the day, 0 to 23"),
+                "minute" to described(integer, "Minute, 0 to 59"),
+                "label" to described(string, "A name for the alarm, or an empty string"),
+            ),
+        ),
+        ToolSpec(
+            OPEN_URL,
+            "Open a link in the app that handles it: a web page or web search (https), a place or route in the maps app " +
+                "(geo:0,0?q=...), a new email (mailto:), a new text message ready to edit (sms:), or a number in the dialer " +
+                "(tel:). Faster than opening the app and typing. Nothing is sent or called until a later action does it.",
+            obj("url" to described(string, "The full link, starting with https:, http:, geo:, mailto:, sms:, smsto: or tel:")),
+        ),
+        ToolSpec(
+            FINISH,
+            "End the task without another look at the screen. Only valid as the last call of a turn whose " +
+                "other calls all confirm their own result: open_app, open_settings, set_toggle, set_timer, " +
+                "set_alarm, press_key, wait and update_plan. If every one of them succeeds, the message is spoken and the task ends " +
+                "at once; if any fails, or the turn holds any other kind of action, you get the screen back as usual.",
+            obj("message" to described(string, "One short spoken sentence saying what was done, worded for the case where all of it worked")),
+        ),
         ToolSpec(
             TAP,
             "Tap once at a point. Use for buttons, links, list items and focusing text fields.",
@@ -142,18 +222,19 @@ object ToolCatalog {
             WAIT,
             "Wait for the screen to finish loading or animating before the next screenshot.",
             obj("ms" to described(integer, "Milliseconds to wait, 100 to 10000")),
+            strict = false,
         ),
         ToolSpec(
             SCREENSHOT,
             "Look at the screen again without doing anything. A fresh screenshot already follows " +
                 "every action, so this is only needed to re-check a screen that changes on its own.",
             obj(),
+            strict = false,
         ),
         ToolSpec(
             ASK_USER,
-            "Ask the user a question and wait for the spoken or typed answer. Call this to confirm " +
-                "before sending a message, buying, deleting or sharing personal data, and when the " +
-                "request is ambiguous.",
+            "Ask the user a question and wait for the spoken or typed answer. Use it for the confirmations " +
+                "your instructions require, and when the request is ambiguous in a way that matters.",
             obj("question" to described(string, "One short question, read aloud to the user")),
         ),
         ToolSpec(
@@ -175,4 +256,10 @@ object ToolCatalog {
     )
 
     val names: Set<String> = all.map { it.name }.toSet()
+
+    /**
+     * The API accepts this many strict tools in one request. The two simplest tools give theirs up;
+     * [ToolInputParser] checks every input either way.
+     */
+    const val MAX_STRICT_TOOLS = 20
 }

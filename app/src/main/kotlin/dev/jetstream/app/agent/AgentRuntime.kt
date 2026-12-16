@@ -1,5 +1,6 @@
 package dev.jetstream.app.agent
 
+import android.os.SystemClock
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -18,7 +19,9 @@ import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.agent.Pricing
+import dev.jetstream.core.agent.LocalCommands
 import dev.jetstream.core.agent.SpokenCommand
+import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
@@ -73,7 +76,7 @@ data class RuntimeState(
  */
 class AgentRuntime(private val context: Context, private val settings: SettingsStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val voiceIn = VoiceInput(context)
+    private val voiceIn = VoiceInput(context) { settings.settings.value.speechSettleMs.toLong() }
     private val voiceOut by lazy { VoiceOutput(context) }
 
     private val mutableState = MutableStateFlow(RuntimeState())
@@ -86,6 +89,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var question: CompletableDeferred<String?>? = null
     private var confirmation: CompletableDeferred<Boolean>? = null
     private var taskUsage = Usage()
+    private val taskSteps = ArrayList<StepTiming>()
+    private var taskStartedAt = 0L
+    private var toolStartedAt = 0L
+    private var heardAt = 0L
     private var voiceArmed = false
     @Volatile
     private var streamingLine = false
@@ -133,6 +140,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             start(demoLoop(device, current, PlanDemoSession()), message)
             return
         }
+        if (current.instantCommands && LocalCommands.parse(message) != null) startLocal(device, current, message)
+        else startModel(device, current, message)
+    }
+
+    private fun startModel(device: DeviceController, current: AppSettings, message: String) {
         val key = settings.apiKey()
         if (key == null) {
             fail("Add your ${current.provider.label} API key in JetStream first.")
@@ -141,6 +153,35 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
             ?: newLoop(device, ClaudeModelSession.create(key, current.agentConfig()), current)
         start(agent, message)
+    }
+
+    /** Tries the request on the device alone, and hands it to the model if that does not work out. */
+    private fun startLocal(device: DeviceController, current: AppSettings, message: String) {
+        task = scope.launch {
+            val started = SystemClock.elapsedRealtime()
+            mutableState.update { it.copy(phase = Phase.ACTING, status = "On it", plan = emptyList(), paused = false) }
+            val done = try {
+                LocalCommands(device, current.safetyPolicy(), current.riskGate(), ::confirm).run(message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "local command failed", e)
+                null
+            }
+            if (done == null) {
+                Log.i(TAG, "local command did not apply; asking the model")
+                startModel(device, current, message)
+                return@launch
+            }
+            val took = SystemClock.elapsedRealtime() - started
+            Log.i(TAG, "task ended: Completed")
+            Log.i(TAG, "timing: task total=$took requests=0 actions=1 model=0 screen=0 act=$took settle=0 other=0")
+            append(Speaker.ASSISTANT, done)
+            append(Speaker.SYSTEM, String.format(Locale.US, "Took %.1f s on the device, with no model request.", took / 1000.0))
+            mutableState.update { it.copy(phase = Phase.IDLE, status = done) }
+            say(done)
+            if (settings.settings.value.handsFree && voiceArmed) listen()
+        }
     }
 
     /**
@@ -257,6 +298,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         confirmation?.complete(allow)
     }
 
+    /** Gets the connection and the prompt cache ready while the user is still talking. */
+    fun warmUp() {
+        val current = settings.settings.value
+        if (current.engine != Engine.CLAUDE) return
+        val key = settings.apiKey() ?: return
+        scope.launch { ClaudeModelSession.warm(key, current.agentConfig()) }
+    }
+
     fun newConversation() {
         stop()
         loop = null
@@ -285,6 +334,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
         voiceArmed = true
         voiceOut.stop()
+        warmUp()
         if (task?.isActive == true && settings.settings.value.keepListening) keepListening() else listen()
     }
 
@@ -342,6 +392,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         task = scope.launch {
             var outcome: AgentOutcome? = null
             taskUsage = Usage()
+            taskSteps.clear()
+            taskStartedAt = SystemClock.elapsedRealtime()
             running = agent
             mutableState.update { it.copy(plan = emptyList(), paused = false) }
             try {
@@ -350,6 +402,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 duplex?.cancel()
                 Log.i(TAG, "task ended: " + describe(outcome))
                 val spoken = report(outcome)
+                reportTiming()
                 reportUsage()
                 mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
                 say(spoken)
@@ -391,11 +444,18 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 mutableState.update { it.copy(phase = Phase.THINKING, status = "Thinking…") }
             }
             is AgentEvent.AssistantText -> appendStreaming(event.text)
-            is AgentEvent.ToolStarted ->
+            is AgentEvent.ToolStarted -> {
+                toolStartedAt = SystemClock.elapsedRealtime()
+                heardAt.takeIf { it != 0L }?.let { Log.i(TAG, "voice: final transcript to first action ${toolStartedAt - it} ms") }
+                heardAt = 0
                 mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
-            is AgentEvent.ToolFinished ->
-                Log.i(TAG, "${event.call.name} -> ${if (event.outcome.isError) "error: " else ""}${event.outcome.message}")
-            is AgentEvent.ToolSkipped -> Log.i(TAG, "${event.call.name} -> not run: the user spoke first")
+            }
+            is AgentEvent.ToolFinished -> Log.i(
+                TAG,
+                "${event.call.name} (${SystemClock.elapsedRealtime() - toolStartedAt} ms) -> " +
+                    "${if (event.outcome.isError) "error: " else ""}${event.outcome.message}",
+            )
+            is AgentEvent.ToolSkipped -> Log.i(TAG, "${event.call.name} -> not run")
             is AgentEvent.Used -> taskUsage += event.usage
             is AgentEvent.PlanUpdated -> showPlan(event.items)
             AgentEvent.ReplyDiscarded -> {
@@ -410,6 +470,16 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 Log.i(TAG, if (event.paused) "paused by voice" else "resumed by voice")
             }
             is AgentEvent.Observed -> Unit
+            is AgentEvent.StepTimed -> {
+                val t = event.timing
+                taskSteps += t
+                Log.i(
+                    TAG,
+                    "timing: step ${t.step} observe=${t.observeMs} first_byte=${t.firstByteMs} reply=${t.replyMs} act=${t.actMs} " +
+                        "settle=${t.settleMs} in=${t.usage.totalInputTokens} cached=${t.usage.cacheReadTokens} " +
+                        "out=${t.usage.outputTokens} tools=${t.tools.joinToString("+").ifEmpty { "none" }}",
+                )
+            }
         }
     }
 
@@ -434,6 +504,28 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 PlanStatus.PENDING, PlanStatus.IN_PROGRESS -> Unit
             }
         }
+    }
+
+    /** Where the task's time went, so a slow task can be told apart from a slow model or a slow screen. */
+    private fun reportTiming() {
+        if (taskSteps.isEmpty()) return
+        val total = SystemClock.elapsedRealtime() - taskStartedAt
+        val model = taskSteps.sumOf { it.replyMs }
+        val screen = taskSteps.sumOf { it.observeMs }
+        val acting = taskSteps.sumOf { it.actMs }
+        val settling = taskSteps.sumOf { it.settleMs }
+        val actions = taskSteps.sumOf { it.tools.size }
+        Log.i(
+            TAG,
+            "timing: task total=$total requests=${taskSteps.size} actions=$actions model=$model screen=$screen " +
+                "act=$acting settle=$settling other=${total - model - screen - acting - settling}",
+        )
+        fun s(ms: Long) = String.format(Locale.US, "%.1f s", ms / 1000.0)
+        append(
+            Speaker.SYSTEM,
+            "Took ${s(total)} over ${taskSteps.size} requests: model ${s(model)}, reading the screen ${s(screen)}, " +
+                "acting ${s(acting)}, waiting for the screen ${s(settling)}.",
+        )
     }
 
     /** One quiet line per task: what it used and roughly what that costs at list prices. */
@@ -499,6 +591,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
             val heard = voiceIn.listen(onPartial = ::setStatus)
             if (heard != null) {
+                heardAt = SystemClock.elapsedRealtime()
                 submit(heard)
                 return@launch
             }

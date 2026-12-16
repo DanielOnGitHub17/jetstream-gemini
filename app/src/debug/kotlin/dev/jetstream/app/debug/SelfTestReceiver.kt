@@ -8,6 +8,8 @@ import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.agent.DemoScenario
 import dev.jetstream.app.agent.SelfTest
 import dev.jetstream.app.settings.Engine
+import dev.jetstream.core.agent.AgentConfig
+import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.core.agent.ElementFormatter
@@ -27,17 +29,34 @@ import java.io.IOException
  * Starts the device self-test. With `--ez custom true` it runs the tool calls in
  * `selftest-script.json` from the app's external files directory instead of the built-in script:
  * a JSON array of `{"name": "tap", "input": {"x": 10, "y": 20}}` objects, one model turn each.
- * With `--es say "some request"` it sends that request to the selected engine instead, as if typed.
+ * With `--es say "some request"` it sends that request to the selected engine instead, as if typed;
+ * `--ez fresh true` starts a new conversation first, and `--es model`, `--es effort`, `--ez fast`, `--ez think`, `--ez instant` and
+ * `--ei long_edge` change those settings first, which is how the benchmark compares them.
  * With `--ez demo true` it runs the plan demo; `--es scenario search` picks the search demo, and
  * `--ez voice false` leaves out the plan demo's own simulated interruption so one can be sent by hand.
  * With `--es speak "don't change that one"` it plays that sentence through the speech path, as if the
  * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
+ * With `--ez warm true` it does what opening the microphone does to get ready for a request.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
  */
 class SelfTestReceiver : BroadcastReceiver() {
+    private fun configure(context: Context, intent: Intent) {
+        val store = (context.applicationContext as JetStreamApp).settings
+        store.update { s ->
+            s.copy(
+                model = intent.getStringExtra("model")?.takeIf { it in AgentConfig.MODELS } ?: s.model,
+                effort = intent.getStringExtra("effort")?.let { name -> Effort.entries.firstOrNull { it.name.equals(name, true) } } ?: s.effort,
+                fastMode = if (intent.hasExtra("fast")) intent.getBooleanExtra("fast", false) else s.fastMode,
+                screenshotLongEdge = intent.getIntExtra("long_edge", s.screenshotLongEdge),
+                instantCommands = if (intent.hasExtra("instant")) intent.getBooleanExtra("instant", true) else s.instantCommands,
+                thinking = if (intent.hasExtra("think")) intent.getBooleanExtra("think", false) else s.thinking,
+            )
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val runtime = (context.applicationContext as JetStreamApp).runtime
         if (intent.getBooleanExtra("import_key", false)) {
@@ -49,11 +68,18 @@ class SelfTestReceiver : BroadcastReceiver() {
             runtime.simulateSpeech(utterance, intent.getIntExtra("speak_ms", 600).toLong())
             return
         }
+        if (intent.getBooleanExtra("warm", false)) {
+            configure(context, intent)
+            runtime.warmUp()
+            return
+        }
         if (intent.getBooleanExtra("dump", false)) {
             dump()
             return
         }
         intent.getStringExtra("say")?.let { request ->
+            if (intent.getBooleanExtra("fresh", false)) runtime.newConversation()
+            configure(context, intent)
             Log.i(TAG, "debug request: $request")
             runtime.submit(request)
             return

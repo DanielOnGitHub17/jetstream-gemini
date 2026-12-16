@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
+import dev.jetstream.app.settings.SpeedProfile
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
@@ -120,7 +121,27 @@ fun SettingsScreen(
                             label = { Text(Provider.OPENROUTER.defaultModel) },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         )
-                    } else AgentConfig.MODELS.forEach { model ->
+                    } else SpeedProfile.entries.forEach { profile ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.speedProfile == profile,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.with(profile) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.speedProfile == profile, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(profile.label)
+                                Text(profile.detail, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (settings.provider == Provider.ANTHROPIC) {
+                        Spacer(Modifier.height(8.dp))
+                        Title("Or choose by hand")
+                    }
+                    if (settings.provider == Provider.ANTHROPIC) AgentConfig.MODELS.forEach { model ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
                                 selected = settings.model == model,
@@ -145,6 +166,16 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    if (settings.provider == Provider.ANTHROPIC) Toggle(
+                        "Think before each step",
+                        "Slower. Haiku and Sonnet can skip it; Fable and Opus always think.",
+                        settings.thinking,
+                    ) { on -> onChange { it.copy(thinking = on) } }
+                    Toggle(
+                        "Instant commands",
+                        "\"Open Clock\", \"go home\", \"go back\" and switches such as dark theme, Wi-Fi and Bluetooth are done on the device straight away, with no model request.",
+                        settings.instantCommands,
+                    ) { on -> onChange { it.copy(instantCommands = on) } }
                     if (settings.provider == Provider.ANTHROPIC) Toggle(
                         "Fast mode",
                         "Quicker output at a higher price, on ${AgentConfig.FAST_MODE_MODELS.joinToString(" and ")} only.",
@@ -174,6 +205,13 @@ fun SettingsScreen(
                     Toggle("Speak replies", "Read answers and questions aloud.", settings.speakReplies) { on ->
                         onChange { it.copy(speakReplies = on) }
                     }
+                    Labelled("Act after a pause of", if (settings.speechSettleMs == 0) "the recognizer decides" else "${settings.speechSettleMs} ms")
+                    Slider(
+                        value = settings.speechSettleMs.toFloat(),
+                        onValueChange = { v -> onChange { it.copy(speechSettleMs = (v / 100f).roundToInt() * 100) } },
+                        valueRange = 0f..2000f,
+                    )
+                    Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
                     Toggle(
                         "Hands-free",
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
@@ -203,12 +241,18 @@ fun SettingsScreen(
                 }
 
                 Card {
-                    Title("Risky actions")
+                    Title("Approvals")
+                    Hint("By default JetStream just does what you ask, including sending messages, and stops for a yes only before deleting something.")
                     Toggle(
-                        "Confirm risky actions",
+                        "Confirm before deleting",
                         "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill.",
                         settings.confirmRisky,
                     ) { on -> onChange { it.copy(confirmRisky = on) } }
+                    Toggle(
+                        "Also ask before sending and paying",
+                        "Stricter: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
+                        settings.strictApprovals,
+                    ) { on -> onChange { it.copy(strictApprovals = on) } }
                     Hint("One word or phrase per line, matched as whole words. English only: buttons labelled in other languages, or with an icon and no label, are not caught.")
                     OutlinedTextField(
                         value = settings.riskyTerms,

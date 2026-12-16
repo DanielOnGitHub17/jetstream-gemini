@@ -11,9 +11,8 @@ import dev.jetstream.core.gesture.Bounds
 class UiTreeReader(private val service: AccessibilityService) {
 
     /**
-     * The service only subscribes to window events, so the framework's node cache is never told
-     * when content inside a window changes and would keep serving the old tree: a toggled switch
-     * still off, a scrolled list still at the top.
+     * Content events reach the service throttled, so the framework's node cache can lag behind the
+     * screen and serve the old tree: a toggled switch still off, a scrolled list still at the top.
      */
     private fun dropStaleNodes() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
