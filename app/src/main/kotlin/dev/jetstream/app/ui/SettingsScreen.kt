@@ -385,6 +385,15 @@ fun SettingsScreen(
                 }
 
                 Card {
+                    Title("PC bridge")
+                    Toggle(
+                        "Let a PC on USB use this device",
+                        "For driving this device from an agent on your own computer, such as Claude Code with your own sign-in. It listens only inside the device, reached over the USB cable with adb, never over Wi-Fi. Blocked apps, password fields and confirmations apply as usual, and STOP stops it.",
+                        settings.pcBridge,
+                    ) { on -> onChange { it.copy(pcBridge = on) } }
+                    if (settings.pcBridge && settings.pcBridgeToken.isNotEmpty()) Labelled("Token for the PC", settings.pcBridgeToken)
+                }
+                Card {
                     Title("Diagnostics")
                     Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")
                     FilledTonalButton(onClick = onSelfTest) { Text("Run device self-test") }

@@ -42,12 +42,16 @@ import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.voice.ListeningWatch
+import dev.jetstream.app.bridge.BridgeServer
+import dev.jetstream.core.bridge.PcBridge
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -87,6 +91,8 @@ data class RuntimeState(
     val answer: String? = null,
     /** True from the moment the recognizer hears a voice until the sentence is taken. */
     val voiced: Boolean = false,
+    /** True while an agent on a PC is acting through the bridge. */
+    val remote: Boolean = false,
     /** True once the recognizer has said the microphone is open, so "Listening" is never shown on its word alone. */
     val micLive: Boolean = false,
 ) {
@@ -98,6 +104,7 @@ data class RuntimeState(
             showText || phase == Phase.ASKING -> status
             alert != null -> alert
             paused -> "Paused"
+            remote -> "PC in control"
             busy -> "Working"
             voiced -> "Hearing you"
             answer != null -> answer
@@ -513,6 +520,43 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         return session
     }
 
+    private var bridge: PcBridge? = null
+    private var bridgeFor: Pair<DeviceController, AppSettings>? = null
+    private var bridgeHeldUntil = 0L
+
+    fun bridgeTools() = PcBridge.TOOLS
+
+    /**
+     * Runs one request from the PC as the task in hand, so that STOP ends it like any other. After
+     * a stop the PC is turned away for a while, with words that tell its agent to ask the user.
+     */
+    suspend fun bridged(what: String, block: suspend (PcBridge) -> JSONObject): JSONObject {
+        val device = JetStreamAccessibilityService.connected.value ?: return BridgeServer.error("JetStream's accessibility service is off on the device.")
+        if (SystemClock.elapsedRealtime() < bridgeHeldUntil) return BridgeServer.error(STOPPED_ON_DEVICE)
+        if (task?.isActive == true) return BridgeServer.error("JetStream is busy with a task started on the device. Wait for it to end.")
+        val current = settings.settings.value
+        val active = bridge?.takeIf { bridgeFor == device to current }
+            ?: PcBridge(device, current.safetyPolicy(), current.riskGate(), ::confirm, current.agentConfig()).also {
+                bridge = it
+                bridgeFor = device to current
+            }
+        val job = scope.async {
+            mutableState.update { it.copy(phase = Phase.ACTING, status = "PC: $what", remote = true, alert = null) }
+            try {
+                block(active)
+            } finally {
+                mutableState.update { it.copy(phase = Phase.IDLE, status = "", remote = false) }
+            }
+        }
+        task = job
+        return try {
+            job.await()
+        } catch (e: CancellationException) {
+            bridgeHeldUntil = SystemClock.elapsedRealtime() + BRIDGE_HOLD_MS
+            BridgeServer.error(STOPPED_ON_DEVICE)
+        }
+    }
+
     /** Cuts speech short, without starting the speech engine just to tell it to be quiet. */
     private fun quiet() {
         if (speaker.isInitialized()) voiceOut.stop()
@@ -884,6 +928,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160
+        const val BRIDGE_HOLD_MS = 15_000L
+        const val STOPPED_ON_DEVICE = "The user pressed STOP on the device. Do not send more actions; ask them what they want."
         const val ANSWER_SHOWN_MS = 12_000L
         const val REFUSED_WITHIN_MS = 300L
         const val ACKNOWLEDGEMENT = "On it."

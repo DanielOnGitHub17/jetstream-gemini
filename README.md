@@ -224,6 +224,10 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 
 **Speed, measured** (December 2026, details in [docs/performance.md](docs/performance.md)): on the real Pixel Tablet with Claude, "turn on dark theme" took 6.1 s through the model and 2.0 s as an instant command, and "open Settings and search for bluetooth" took 8.3 s. Turning Do Not Disturb on and off took 41.8 s, because that screen's main button has no accessible label. On the emulator the four benchmark tasks went from 73.8 s to about 46 s. Spoken requests were not timed: nobody spoke to the device.
 
+## Driving it from your computer
+
+With **Settings > PC bridge** on and the device on USB, an agent you already run on your computer (Claude Code, Claude Desktop) can use the device through JetStream's tools and safety gate. JetStream brings no model for this. See [docs/pc-bridge.md](docs/pc-bridge.md).
+
 ## Limitations
 
 - **The live Claude loop has had only a first, short outing.** See above.
