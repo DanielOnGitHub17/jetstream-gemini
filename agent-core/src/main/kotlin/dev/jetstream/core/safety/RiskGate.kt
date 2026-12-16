@@ -24,14 +24,17 @@ class RiskGate(terms: List<String> = DEFAULT_TERMS) {
         return matchers.firstOrNull { (_, regex) -> regex.containsMatchIn(label) }?.first
     }
 
-    /** The risky control at [at], if any: the innermost labelled element there, or the innermost clickable one. */
-    fun targetAt(at: Point, elements: List<UiElement>): RiskyTarget? {
-        val under = elements
-            .filter { it.bounds.contains(at) && it.text.isNotBlank() && !it.editable }
-            .sortedBy { it.bounds.width * it.bounds.height }
-        return listOfNotNull(under.firstOrNull(), under.firstOrNull { it.clickable })
-            .firstNotNullOfOrNull { e -> match(e.text)?.let { RiskyTarget(clean(e.text), it) } }
-    }
+    /**
+     * The risky control at [at], if any, innermost first. Every labelled element there counts, not
+     * only the smallest: a dialog's button sits over the screen behind it, whose smaller labels
+     * (a timestamp, a list row) are still in the tree at the same point.
+     */
+    fun targetAt(at: Point, elements: List<UiElement>): RiskyTarget? = elements
+        .filter { it.bounds.contains(at) && it.text.isNotBlank() && !it.editable }
+        .sortedBy { it.bounds.width * it.bounds.height }
+        .firstNotNullOfOrNull(::target)
+
+    fun target(element: UiElement): RiskyTarget? = match(element.text)?.let { RiskyTarget(clean(element.text), it) }
 
     /**
      * Pressing enter in a field usually activates the screen's main button, so a risky button on

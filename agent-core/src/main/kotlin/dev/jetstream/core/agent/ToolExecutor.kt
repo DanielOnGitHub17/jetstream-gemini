@@ -134,7 +134,7 @@ class ToolExecutor(
 
     private suspend fun tapOn(element: UiElement, tree: List<UiElement>): String? {
         val at = Point(element.bounds.centerX, element.bounds.centerY)
-        refusal(riskGate?.targetAt(at, tree))?.let { return it }
+        refusal(riskGate?.let { it.target(element) ?: it.targetAt(at, tree) })?.let { return it }
         return if (device.dispatch(Gestures.tap(at))) null else "The system did not perform the tap."
     }
 
