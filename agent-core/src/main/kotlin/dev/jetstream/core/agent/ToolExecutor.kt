@@ -81,6 +81,22 @@ class ToolExecutor(
             is AgentAction.OpenUrl ->
                 if (device.openUrl(action.url)) ToolOutcome("Opened the link.")
                 else ToolOutcome("No app on this device opens that link.", isError = true)
+            is AgentAction.SetSystem -> device.setSystem(action.setting, action.value).let {
+                if (it.ok) ToolOutcome(it.state) else ToolOutcome("${it.state} Do it on screen instead.", isError = true)
+            }
+            is AgentAction.PressMediaKey ->
+                if (device.mediaKey(action.key)) ToolOutcome("Pressed ${action.key.name.lowercase().replace('_', ' ')}.")
+                else ToolOutcome("The media button could not be pressed. Use the player on screen instead.", isError = true)
+            is AgentAction.StartIntent -> when {
+                action.request.packageName.isNotEmpty() && policy.isBlocked(action.request.packageName) -> ToolOutcome(
+                    "Refused: ${action.request.packageName} is a protected app and JetStream does not act inside it.", isError = true,
+                )
+                device.startIntent(action.request) -> ToolOutcome("Handed over. The app that took it is now on screen.")
+                else -> ToolOutcome("No app on this device takes that request. Open the app and do it on screen instead.", isError = true)
+            }
+            is AgentAction.SetClipboard ->
+                if (device.setClipboard(action.text)) ToolOutcome("Copied to the clipboard.")
+                else ToolOutcome("The clipboard could not be set.", isError = true)
         }
     }
 
@@ -89,7 +105,8 @@ class ToolExecutor(
         val allowedAnywhere = when (action) {
             is AgentAction.Wait, is AgentAction.AskUser, is AgentAction.OpenApp, is AgentAction.UpdatePlan,
             is AgentAction.OpenSettings, is AgentAction.Finish, is AgentAction.SetTimer, is AgentAction.SetAlarm,
-            is AgentAction.OpenUrl, AgentAction.TakeScreenshot -> true
+            is AgentAction.OpenUrl, is AgentAction.SetSystem, is AgentAction.PressMediaKey, is AgentAction.StartIntent,
+            is AgentAction.SetClipboard, AgentAction.TakeScreenshot -> true
             is AgentAction.PressKey -> action.key == Key.HOME || action.key == Key.BACK || action.key == Key.RECENTS
             else -> false
         }

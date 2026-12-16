@@ -16,7 +16,11 @@ import dev.jetstream.app.JetStreamApp
 import dev.jetstream.app.overlay.OverlayController
 import dev.jetstream.core.device.AppInfo
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.DirectResult
 import dev.jetstream.core.device.GlobalAction
+import dev.jetstream.core.device.IntentRequest
+import dev.jetstream.core.device.MediaKey
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.SetTextResult
 import dev.jetstream.core.device.UiElement
@@ -97,6 +101,16 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
     )
 
     override suspend fun openUrl(url: String): Boolean = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    private val direct by lazy { DirectControls(this) }
+
+    override suspend fun setSystem(setting: SystemSetting, value: Int): DirectResult = direct.set(setting, value)
+
+    override suspend fun mediaKey(key: MediaKey): Boolean = direct.mediaKey(key)
+
+    override suspend fun startIntent(request: IntentRequest): Boolean = start(direct.intent(request))
+
+    override suspend fun setClipboard(text: String): Boolean = direct.setClipboard(text)
 
     private fun start(intent: Intent): Boolean = try {
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -1,5 +1,9 @@
 package dev.jetstream.core.tools
 
+import dev.jetstream.core.device.IntentKind
+import dev.jetstream.core.device.IntentRequest
+import dev.jetstream.core.device.MediaKey
+import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.agent.PlanStatus
 import dev.jetstream.core.device.SettingsPage
@@ -88,6 +92,31 @@ class ToolInputParser(private val image: Size) {
                 }
                 AgentAction.OpenUrl(url)
             }
+            ToolCatalog.SET_SYSTEM -> {
+                val setting = SystemSetting.of(input.string("setting", 32))
+                    ?: throw InvalidInput("setting must be one of ${ToolCatalog.SYSTEM_SETTINGS.joinToString()}")
+                AgentAction.SetSystem(setting, input.long("value", 0, 100).toInt())
+            }
+            ToolCatalog.MEDIA_KEY -> {
+                val name = input.string("key", 16)
+                AgentAction.PressMediaKey(
+                    MediaKey.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                        ?: throw InvalidInput("key must be one of ${ToolCatalog.MEDIA_KEYS.joinToString()}")
+                )
+            }
+            ToolCatalog.START_INTENT -> {
+                val name = input.string("kind", 32)
+                val kind = IntentKind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: throw InvalidInput("kind must be one of ${ToolCatalog.INTENT_KINDS.joinToString()}")
+                val data = input.optionalString("data", 2000).trim()
+                val text = input.optionalString("text", 4000)
+                if (kind == IntentKind.VIEW && ToolCatalog.VIEW_SCHEMES.none { data.startsWith("$it:", ignoreCase = true) }) {
+                    throw InvalidInput("data must start with one of ${ToolCatalog.VIEW_SCHEMES.joinToString { "$it:" }}")
+                }
+                if (kind != IntentKind.VIEW && text.isBlank()) throw InvalidInput("text must not be empty for $name")
+                AgentAction.StartIntent(IntentRequest(kind, data, text, input.optionalString("package", 200).trim(), input.strings("extras")))
+            }
+            ToolCatalog.SET_CLIPBOARD -> AgentAction.SetClipboard(input.string("text", 10_000))
             else -> throw InvalidInput("unknown tool \"${call.name}\"")
         }
         input.rejectUnknown()
@@ -169,6 +198,26 @@ class ToolInputParser(private val image: Size) {
             if (!allowEmpty && value.isBlank()) throw InvalidInput("\"$name\" must not be empty")
             if (value.length > maxLength) throw InvalidInput("\"$name\" is longer than $maxLength characters")
             return value
+        }
+
+        fun optionalString(name: String, maxLength: Int): String {
+            seen += name
+            val value = map[name] ?: return ""
+            if (value !is String) throw InvalidInput("\"$name\" must be a string")
+            if (value.length > maxLength) throw InvalidInput("\"$name\" is longer than $maxLength characters")
+            return value
+        }
+
+        /** An optional object whose values are all short strings. */
+        fun strings(name: String): Map<String, String> {
+            seen += name
+            val value = map[name] ?: return emptyMap()
+            val entries = (value as? Map<*, *>)?.entries ?: throw InvalidInput("\"$name\" must be an object")
+            if (entries.size > 12) throw InvalidInput("\"$name\" has too many entries")
+            return entries.associate { (key, item) ->
+                if (item !is String || item.length > 2000) throw InvalidInput("\"$name\" values must be short strings")
+                key.toString() to item
+            }
         }
 
         fun boolean(name: String): Boolean =

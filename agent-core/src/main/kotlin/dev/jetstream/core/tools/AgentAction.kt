@@ -1,7 +1,10 @@
 package dev.jetstream.core.tools
 
 import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.device.IntentRequest
+import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.SettingsPage
+import dev.jetstream.core.device.SystemSetting
 
 /** A tool call exactly as the model produced it. Input values are untrusted until parsed. */
 data class ToolCall(val id: String, val name: String, val input: Map<String, Any?>)
@@ -36,4 +39,8 @@ sealed interface AgentAction {
     data class SetTimer(val seconds: Int, val label: String) : AgentAction
     data class SetAlarm(val hour: Int, val minute: Int, val label: String) : AgentAction
     data class OpenUrl(val url: String) : AgentAction
+    data class SetSystem(val setting: SystemSetting, val value: Int) : AgentAction
+    data class PressMediaKey(val key: MediaKey) : AgentAction
+    data class StartIntent(val request: IntentRequest) : AgentAction
+    data class SetClipboard(val text: String) : AgentAction
 }

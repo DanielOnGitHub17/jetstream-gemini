@@ -9,6 +9,8 @@ import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SettingsStore
+import dev.jetstream.app.settings.VoiceEngine
+import dev.jetstream.app.voice.LiveVoice
 import dev.jetstream.app.voice.VoiceInput
 import dev.jetstream.app.voice.VoiceOutput
 import dev.jetstream.core.agent.AgentEvent
@@ -24,6 +26,13 @@ import dev.jetstream.core.agent.SpokenCommand
 import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.agent.ModelSessions
+import dev.jetstream.core.agent.Provider
+import dev.jetstream.core.agent.SpeechKind
+import dev.jetstream.core.agent.TaskState
+import dev.jetstream.core.agent.Triage
+import dev.jetstream.core.triage.JudgeChoice
+import dev.jetstream.core.triage.Judges
+import dev.jetstream.app.settings.SpeechSorting
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
 import dev.jetstream.core.demo.PlanDemoSession
@@ -119,6 +128,9 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var duplex: Job? = null
     private val speakingAloud = MutableStateFlow(false)
     private var demoVoicePending = false
+    private var triage: Triage? = null
+    private var request = ""
+    private var live: LiveVoice? = null
 
     init {
         scope.launch {
@@ -131,7 +143,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     /** A typed or spoken message: an answer to a pending question, a redirect, or a new task. */
-    fun submit(text: String) {
+    fun submit(text: String, spoken: Boolean = false) {
         val message = text.trim()
         if (message.isEmpty()) return
         append(Speaker.USER, message)
@@ -160,7 +172,24 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             return
         }
         if (current.instantCommands && LocalCommands.parse(message) != null) startLocal(device, current, message)
-        else startModel(device, current, message)
+        else {
+            // GPT-Live says its own "on it" as it hands the request over.
+            if (spoken && current.acknowledge && live == null) scope.launch { say(ACKNOWLEDGEMENT) }
+            startModel(device, current, message)
+        }
+    }
+
+    /** The judge for speech heard mid-task, from the keys that are saved; null when sorting is off or no key fits. */
+    private fun sorter(current: AppSettings): Triage? {
+        if (current.speechSorting == SpeechSorting.OFF) return null
+        val choices = listOfNotNull(
+            JudgeChoice.JEV.takeIf { current.speechSorting == SpeechSorting.JEV },
+            JudgeChoice.LUNA.takeIf { current.provider == Provider.OPENAI },
+            JudgeChoice.HAIKU,
+            JudgeChoice.LUNA,
+        )
+        val judge = choices.firstNotNullOfOrNull { choice -> settings.apiKey(choice.provider)?.let { Judges.create(choice, it) } }
+        return Triage(judge)
     }
 
     private fun startModel(device: DeviceController, current: AppSettings, message: String) {
@@ -171,6 +200,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
         val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
             ?: newLoop(device, ModelSessions.create(key, current.agentConfig()), current)
+        triage = sorter(current)
+        request = message
         start(agent, message)
     }
 
@@ -269,20 +300,51 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         if (agent == null || task?.isActive != true || answering) {
             // With nothing running, stop, wait and go on are not requests to start something.
             when {
-                answering || SpokenCommand.of(said) == null -> submit(said)
-                SpokenCommand.of(said) == SpokenCommand.STOP -> stop()
+                answering || SpokenCommand.of(said) == null -> submit(said, spoken = true)
+                SpokenCommand.of(said) == SpokenCommand.STOP -> stop(endVoice = false)
             }
             agent?.userSpeaking(false)
             return
         }
-        append(Speaker.USER, said)
-        val result = agent.heard(said)
-        Log.i(TAG, "heard mid-task: \"$said\" -> ${result.name.lowercase()}")
-        when (result) {
-            Heard.STOPPED -> stop()
-            Heard.PAUSED -> Unit
-            Heard.RESUMED -> setStatus("Going on")
-            Heard.DELIVERED -> setStatus("Heard: \"$said\"")
+        val sorter = triage
+        if (sorter == null) {
+            append(Speaker.USER, said)
+            val result = agent.heard(said)
+            Log.i(TAG, "heard mid-task: \"$said\" -> ${result.name.lowercase()}")
+            when (result) {
+                Heard.STOPPED -> stop(endVoice = false)
+                Heard.PAUSED -> Unit
+                Heard.RESUMED -> setStatus("Going on")
+                Heard.DELIVERED -> setStatus("Heard: \"$said\"")
+            }
+            return
+        }
+        agent.userSpeaking(false)
+        val state = TaskState(request, mutableState.value.plan, mutableState.value.status)
+        scope.launch {
+            val verdict = sorter.classify(said, state)
+            Log.i(TAG, "triage: ${verdict.kind.name.lowercase()} in ${verdict.ms} ms (${verdict.source}) for \"$said\"")
+            if (running !== agent || task?.isActive != true) {
+                // The task ended while this was being sorted; an instruction becomes a request of its own.
+                if (verdict.kind in setOf(SpeechKind.NEW_GOAL, SpeechKind.CORRECTION, SpeechKind.UNSURE)) submit(said, spoken = true)
+                return@launch
+            }
+            if (verdict.kind != SpeechKind.IGNORE) append(Speaker.USER, said)
+            when (verdict.kind) {
+                SpeechKind.IGNORE -> Unit
+                SpeechKind.STOP -> stop(endVoice = false)
+                SpeechKind.PAUSE -> agent.pause()
+                SpeechKind.RESUME -> if (agent.isPaused) agent.resume()
+                SpeechKind.QUESTION -> verdict.answer?.let {
+                    append(Speaker.ASSISTANT, it)
+                    say(it)
+                }
+                SpeechKind.CORRECTION -> {
+                    agent.inject(said, spoken = true, interrupt = true)
+                    setStatus("Heard: \"$said\"")
+                }
+                SpeechKind.NEW_GOAL, SpeechKind.UNSURE -> agent.inject(said, spoken = true, interrupt = false)
+            }
         }
     }
 
@@ -298,7 +360,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
-    fun stop() {
+    fun stop(endVoice: Boolean = true) {
+        if (endVoice) live?.stop()
         voiceArmed = false
         duplex?.cancel()
         listening?.cancel()
@@ -332,6 +395,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     fun micPressed() {
+        if (live != null) {
+            live?.stop()
+            return
+        }
+        if (settings.settings.value.voiceEngine == VoiceEngine.GPT_LIVE) {
+            startLive()
+            return
+        }
         if (duplex?.isActive == true) {
             voiceArmed = false
             duplex?.cancel()
@@ -390,7 +461,47 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
+    /** Opens a GPT-Live session, which then listens until the mic is pressed again or STOP is. */
+    fun startLive(): LiveVoice? {
+        live?.let { return it }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            fail("Allow the microphone in the JetStream app to talk to it.")
+            return null
+        }
+        val key = settings.apiKey(Provider.OPENAI)
+        if (key == null) {
+            fail("GPT-Live needs an OpenAI key. Add one in Settings, or switch the voice engine back to Android's own.")
+            return null
+        }
+        voiceOut.stop()
+        warmUp()
+        val session = LiveVoice(
+            key,
+            onRequest = { said ->
+                scope.launch {
+                    heardAt = SystemClock.elapsedRealtime()
+                    speechFinal(said)
+                }
+            },
+            onError = { message -> scope.launch { fail(message) } },
+            onClosed = {
+                scope.launch {
+                    live = null
+                    mutableState.update { it.copy(hearing = false, status = if (it.busy) it.status else "") }
+                }
+            },
+        )
+        live = session
+        mutableState.update { it.copy(hearing = true, status = if (it.busy) it.status else "Listening…") }
+        session.start()
+        return session
+    }
+
     private suspend fun say(text: String) {
+        live?.let {
+            it.say(text)
+            return
+        }
         if (!settings.settings.value.speakReplies) return
         speakingAloud.value = true
         try {
@@ -687,6 +798,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val MAX_LINES = 200
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
+        const val ACKNOWLEDGEMENT = "On it."
         const val DEMO_VOICE_DELAY_MS = 400L
         const val DEMO_VOICE_MS = 1200L
         val YES_WORDS = setOf("yes", "yeah", "yep", "allow", "allow it", "ok", "okay", "go ahead", "do it", "sure", "confirm")

@@ -38,6 +38,8 @@ import java.io.IOException
  * microphone had heard it; `--ei speak_ms 1500` sets how long the speaking lasts.
  * With `--ez warm true` it does what opening the microphone does to get ready for a request.
  * With `--ez dump true` it logs the element list the agent would be given for the current screen.
+ * With `--es live_wav request.wav` it opens a GPT-Live session and plays that file (24 kHz, 16-bit, mono, in
+ * the app's external files directory) into it in place of the microphone; `--ez live_stop true` ends it.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
@@ -54,6 +56,8 @@ class SelfTestReceiver : BroadcastReceiver() {
                 fastMode = if (intent.hasExtra("fast")) intent.getBooleanExtra("fast", false) else s.fastMode,
                 screenshotLongEdge = intent.getIntExtra("long_edge", s.screenshotLongEdge),
                 instantCommands = if (intent.hasExtra("instant")) intent.getBooleanExtra("instant", true) else s.instantCommands,
+                speechSorting = intent.getStringExtra("sorting")?.let { n -> dev.jetstream.app.settings.SpeechSorting.entries.firstOrNull { it.name.equals(n, true) } } ?: s.speechSorting,
+                voiceEngine = intent.getStringExtra("voice")?.let { n -> dev.jetstream.app.settings.VoiceEngine.entries.firstOrNull { it.name.equals(n, true) } } ?: s.voiceEngine,
                 showText = if (intent.hasExtra("show_text")) intent.getBooleanExtra("show_text", false) else s.showText,
                 thinking = if (intent.hasExtra("think")) intent.getBooleanExtra("think", false) else s.thinking,
             )
@@ -67,6 +71,15 @@ class SelfTestReceiver : BroadcastReceiver() {
         val runtime = (context.applicationContext as JetStreamApp).runtime
         if (intent.getBooleanExtra("import_key", false)) {
             importKey(context, provider(intent) ?: Provider.ANTHROPIC)
+            return
+        }
+        intent.getStringExtra("live_wav")?.let { name ->
+            val wav = java.io.File(context.getExternalFilesDir(null), name).readBytes()
+            runtime.startLive()?.inject(wav.copyOfRange(44, wav.size))
+            return
+        }
+        if (intent.getBooleanExtra("live_stop", false)) {
+            runtime.stop()
             return
         }
         intent.getStringExtra("speak")?.let { utterance ->

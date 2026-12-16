@@ -92,6 +92,33 @@ class FakeDeviceController(
         return clockApp
     }
 
+    /** Settings the fake may change directly; anything else answers as a device without the permission would. */
+    val direct = mutableMapOf<dev.jetstream.core.device.SystemSetting, Int>()
+    var directAllowed = true
+
+    override suspend fun setSystem(setting: dev.jetstream.core.device.SystemSetting, value: Int): dev.jetstream.core.device.DirectResult {
+        if (!directAllowed) return dev.jetstream.core.device.DirectResult(false, "JetStream has not been given access to ${setting.title}.")
+        direct[setting] = value
+        log += "system:${setting.wire}:$value"
+        val state = if (setting.isSwitch) (if (value > 0) "on" else "off") else "$value percent"
+        return dev.jetstream.core.device.DirectResult(true, "${setting.title} is now $state.")
+    }
+
+    override suspend fun mediaKey(key: dev.jetstream.core.device.MediaKey): Boolean {
+        log += "media:${key.name}"
+        return true
+    }
+
+    override suspend fun startIntent(request: dev.jetstream.core.device.IntentRequest): Boolean {
+        log += "intent:${request.kind}:${request.data}:${request.text}:${request.packageName}"
+        return true
+    }
+
+    override suspend fun setClipboard(text: String): Boolean {
+        log += "clip:$text"
+        return true
+    }
+
     override suspend fun openUrl(url: String): Boolean {
         log += "url:$url"
         return true

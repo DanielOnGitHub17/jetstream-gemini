@@ -69,6 +69,28 @@ fun SettingsScreen(
                 }
 
                 Card {
+                    Title("Direct controls")
+                    Hint("Two things JetStream can do instantly, without working through a settings screen, once you allow them here. Without them it still does both, on screen and more slowly. The status below is as of opening this page.")
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val controls = androidx.compose.runtime.remember { dev.jetstream.app.service.DirectControls(context) }
+                    listOf(
+                        Triple("Do Not Disturb", controls.canSetDoNotDisturb, android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                        Triple("Brightness (change system settings)", controls.canWriteSettings, android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS),
+                    ).forEach { (name, granted, action) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (granted) "$name: allowed" else "$name: not allowed yet", Modifier.weight(1f))
+                            if (!granted) TextButton(onClick = {
+                                val intent = android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (action == android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS) {
+                                    intent.data = android.net.Uri.parse("package:" + context.packageName)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }) { Text("Allow") }
+                        }
+                    }
+                }
+
+                Card {
                     Title("Engine")
                     listOf(
                         Engine.CLAUDE to "Claude, with your own API key",
@@ -234,6 +256,46 @@ fun SettingsScreen(
                         valueRange = 0f..2000f,
                     )
                     Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
+                    Toggle(
+                        "Say \"On it\"",
+                        "Acknowledge a spoken request at once, while the first step is still being worked out.",
+                        settings.acknowledge,
+                    ) { on -> onChange { it.copy(acknowledge = on) } }
+                    Labelled("Tell side talk from instructions", settings.speechSorting.label)
+                    Hint("While a task runs the microphone hears everything. This sorts each sentence: murmurs and talk with other people are dropped, a correction interrupts, anything else is passed on without interrupting. The sentence and the task's checklist are sent to the model that sorts them.")
+                    dev.jetstream.app.settings.SpeechSorting.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.speechSorting == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(speechSorting = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.speechSorting == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
+                    Labelled("Voice engine", settings.voiceEngine.label)
+                    dev.jetstream.app.settings.VoiceEngine.entries.forEach { choice ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = settings.voiceEngine == choice,
+                                role = Role.RadioButton,
+                                onClick = { onChange { it.copy(voiceEngine = choice) } },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.voiceEngine == choice, onClick = null, modifier = Modifier.padding(10.dp))
+                            Column {
+                                Text(choice.label)
+                                Hint(choice.hint)
+                            }
+                        }
+                    }
                     Toggle(
                         "Hands-free",
                         "After you tap the mic once, keep listening between turns until you tap it again or press STOP.",
