@@ -87,6 +87,8 @@ data class RuntimeState(
     val answer: String? = null,
     /** True from the moment the recognizer hears a voice until the sentence is taken. */
     val voiced: Boolean = false,
+    /** True once the recognizer has said the microphone is open, so "Listening" is never shown on its word alone. */
+    val micLive: Boolean = false,
 ) {
     val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
 
@@ -99,6 +101,7 @@ data class RuntimeState(
             busy -> "Working"
             voiced -> "Hearing you"
             answer != null -> answer
+            phase == Phase.LISTENING && !micLive -> "Starting mic"
             phase == Phase.LISTENING || hearing -> "Listening"
             else -> ""
         }
@@ -770,9 +773,13 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
             val began = SystemClock.elapsedRealtime()
             val heard = try {
-                voiceIn.listen(onBegin = { mutableState.update { it.copy(voiced = true, answer = null) } }, onPartial = ::setStatus)
+                voiceIn.listen(
+                    onBegin = { mutableState.update { it.copy(voiced = true, answer = null) } },
+                    onReady = { mutableState.update { it.copy(micLive = true) } },
+                    onPartial = ::setStatus,
+                )
             } finally {
-                mutableState.update { it.copy(voiced = false) }
+                mutableState.update { it.copy(voiced = false, micLive = false) }
             }
             val ended = SystemClock.elapsedRealtime()
             if (heard != null) {

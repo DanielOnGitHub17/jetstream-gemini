@@ -45,18 +45,18 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
         private set
 
     /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
-    suspend fun listen(onBegin: () -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+    suspend fun listen(onBegin: () -> Unit = {}, onReady: () -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
         languageUnavailable = false
         if (!available) return@withContext null
         val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice && !onDeviceUnusable
-        val (heard, error) = listenOnce(useOnDevice, onBegin, onPartial)
+        val (heard, error) = listenOnce(useOnDevice, onBegin, onPartial, onReady = onReady)
         troubled = heard == null && error !in QUIET_ERRORS
         if (error !in LANGUAGE_ERRORS) return@withContext heard
         if (useOnDevice) {
             onDeviceUnusable = true
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
                 Log.i(TAG, "on-device speech recognition has no language model; using the default recognizer")
-                val (retried, retryError) = listenOnce(onDevice = false, onBegin, onPartial)
+                val (retried, retryError) = listenOnce(onDevice = false, onBegin, onPartial, onReady = onReady)
                 languageUnavailable = retryError in LANGUAGE_ERRORS
                 return@withContext retried
             }
@@ -77,7 +77,7 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
     suspend fun listenContinuously(onBegin: () -> Unit, onPartial: (String) -> Unit, onFinal: (String) -> Unit) {
         val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable
         if (!segmented) {
-            listen(onBegin, onPartial)?.let(onFinal)
+            listen(onBegin, onPartial = onPartial)?.let(onFinal)
             return
         }
         val (last, error) = withContext(Dispatchers.Main) { listenOnce(onDevice = true, onBegin, onPartial, onSegment = onFinal) }
@@ -97,6 +97,7 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
         onBegin: () -> Unit,
         onPartial: (String) -> Unit,
         onSegment: ((String) -> Unit)? = null,
+        onReady: () -> Unit = {},
     ): Pair<String?, Int?> {
         val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -112,6 +113,7 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
         val started = SystemClock.elapsedRealtime()
         var ready = 0L
         var lastSign = started
+        var loudest = Float.NEGATIVE_INFINITY
         try {
             return suspendCancellableCoroutine { continuation ->
                 fun finish(text: String?, error: Int? = null, how: String = "recognizer") {
@@ -119,6 +121,10 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
                     watch?.let(main::removeCallbacks)
                     if (!continuation.isActive) return
                     val now = SystemClock.elapsedRealtime()
+                    // Tells a microphone that delivered silence from one nobody spoke into.
+                    Log.i(TAG, "voice: session of ${now - started} ms, " + (if (ready == 0L) "never ready" else "ready after ${ready - started} ms") +
+                        ", loudest ${if (loudest.isFinite()) "%.1f dB".format(loudest) else "not reported"}, " +
+                        (if (began == 0L) "no speech detected" else "speech detected") + ", ended by $how" + (error?.let { " (error $it)" } ?: ""))
                     if (text != null && began != 0L) {
                         // The wait after the last word is the part of voice latency that settings can change.
                         Log.i(TAG, "voice: speech ${now - began} ms, end-of-speech wait ${now - lastWord} ms, ended by $how, " +
@@ -149,18 +155,26 @@ class VoiceInput(private val context: Context, private val settleMs: () -> Long 
                     override fun onEndOfSegmentedSession() = finish(null)
                     override fun onReadyForSpeech(params: Bundle?) {
                         ready = SystemClock.elapsedRealtime()
+                        onReady()
                     }
                     override fun onBeginningOfSpeech() {
                         began = SystemClock.elapsedRealtime()
                         lastWord = began
                         lastSign = began
                         // Some recognizers skip onReadyForSpeech.
-                        if (ready == 0L) ready = began
+                        if (ready == 0L) {
+                            ready = began
+                            onReady()
+                        }
                         onBegin()
                     }
                     override fun onRmsChanged(rmsdB: Float) {
                         lastSign = SystemClock.elapsedRealtime()
-                        if (ready == 0L) ready = lastSign
+                        if (rmsdB > loudest) loudest = rmsdB
+                        if (ready == 0L) {
+                            ready = lastSign
+                            onReady()
+                        }
                     }
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
                     override fun onEndOfSpeech() {
