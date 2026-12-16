@@ -180,7 +180,7 @@ private fun Onboarding(
                     onValueChange = { key = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text(if (checklist.provider == Provider.OPENROUTER) "sk-or-…" else "sk-ant-…") },
+                    label = { Text(keyHint(checklist.provider)) },
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.width(8.dp))

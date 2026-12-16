@@ -127,7 +127,8 @@ def main():
     parser.add_argument("--tasks", default=",".join(TASKS))
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=150)
-    parser.add_argument("--model", help="one of the Claude models the app offers")
+    parser.add_argument("--provider", choices=["anthropic", "openai", "openrouter"], help="whose key and models to use")
+    parser.add_argument("--model", help="one of the models the app offers for that provider")
     parser.add_argument("--effort", choices=["low", "medium", "high"])
     parser.add_argument("--fast", choices=["true", "false"], help="fast mode, on the models that have it")
     parser.add_argument("--long-edge", type=int, help="screenshot long edge in pixels")
@@ -137,7 +138,7 @@ def main():
     args = parser.parse_args()
     extras = "".join(
         f" {flag} {value}"
-        for flag, value in (("--es model", args.model), ("--es effort", args.effort), ("--ez fast", args.fast),
+        for flag, value in (("--es provider", args.provider), ("--es model", args.model), ("--es effort", args.effort), ("--ez fast", args.fast),
                             ("--ei long_edge", args.long_edge), ("--ez think", args.think), ("--ez instant", args.instant))
         if value is not None
     )

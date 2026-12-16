@@ -10,6 +10,8 @@ enum class Provider(val label: String, val host: String, val defaultModel: Strin
 
     /** A reseller: it forwards the request to a model host of its choosing and bills for it. */
     OPENROUTER("OpenRouter", "openrouter.ai", "anthropic/claude-fable-5.2"),
+
+    OPENAI("OpenAI", "api.openai.com", "gpt-6.1-terra"),
 }
 
 data class AgentConfig(
@@ -38,6 +40,8 @@ data class AgentConfig(
 
     companion object {
         const val DEFAULT_MODEL = "claude-fable-5-2"
+
+        val OPENAI_MODELS: List<String> = listOf("gpt-6.1-terra", "gpt-6-luna")
 
         /** Models the app offers. Each one accepts adaptive thinking and the effort parameter. */
         val MODELS: List<String> = listOf(

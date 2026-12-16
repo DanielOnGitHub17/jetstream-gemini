@@ -44,6 +44,7 @@ data class AppSettings(
     val model: String = AgentConfig.DEFAULT_MODEL,
     /** Any model name OpenRouter lists; it is sent as typed. */
     val openRouterModel: String = Provider.OPENROUTER.defaultModel,
+    val openAiModel: String = Provider.OPENAI.defaultModel,
     val effort: Effort = Effort.LOW,
     val fastMode: Boolean = false,
     /** Off where the model allows it: these tasks are short steps, and thinking adds a second to each. */
@@ -70,7 +71,11 @@ data class AppSettings(
     fun with(profile: SpeedProfile) = copy(model = profile.model, effort = profile.effort, thinking = profile.thinking, fastMode = profile.fastMode)
 
     val activeModel: String
-        get() = if (provider == Provider.OPENROUTER) openRouterModel.trim().ifEmpty { Provider.OPENROUTER.defaultModel } else model
+        get() = when (provider) {
+            Provider.OPENROUTER -> openRouterModel.trim().ifEmpty { Provider.OPENROUTER.defaultModel }
+            Provider.OPENAI -> openAiModel.trim().ifEmpty { Provider.OPENAI.defaultModel }
+            Provider.ANTHROPIC -> model
+        }
 
     fun agentConfig() = AgentConfig(
         model = activeModel,
@@ -112,6 +117,7 @@ class SettingsStore(context: Context) {
             .putString("engine", s.engine.name)
             .putString("provider", s.provider.name)
             .putString("openRouterModel", s.openRouterModel)
+            .putString("openAiModel", s.openAiModel)
             .putString("model", s.model)
             .putString("effort", s.effort.name)
             .putBoolean("fastMode", s.fastMode)
@@ -137,6 +143,7 @@ class SettingsStore(context: Context) {
             provider = runCatching { Provider.valueOf(prefs.getString("provider", d.provider.name)!!) }.getOrDefault(d.provider),
             model = prefs.getString("model", d.model)!!.takeIf { it in AgentConfig.MODELS } ?: d.model,
             openRouterModel = prefs.getString("openRouterModel", d.openRouterModel)!!,
+            openAiModel = prefs.getString("openAiModel", d.openAiModel)!!,
             effort = runCatching { Effort.valueOf(prefs.getString("effort", d.effort.name)!!) }.getOrDefault(d.effort),
             fastMode = prefs.getBoolean("fastMode", d.fastMode),
             thinking = prefs.getBoolean("thinking", d.thinking),
@@ -207,6 +214,7 @@ class SettingsStore(context: Context) {
         fun slot(provider: Provider) = when (provider) {
             Provider.ANTHROPIC -> "anthropic_api_key"
             Provider.OPENROUTER -> "openrouter_api_key"
+            Provider.OPENAI -> "openai_api_key"
         }
 
         const val KEY_ALIAS = "jetstream_api_key"
