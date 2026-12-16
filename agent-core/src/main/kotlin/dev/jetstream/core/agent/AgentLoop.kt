@@ -27,6 +27,8 @@ sealed interface AgentEvent {
     data class AssistantText(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
     data class ToolFinished(val call: ToolCall, val outcome: ToolOutcome) : AgentEvent
+    /** Tokens one model request used. Refused and cut-off requests are billed too, so they report as well. */
+    data class Used(val usage: Usage) : AgentEvent
     data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
 }
 
@@ -79,6 +81,7 @@ class AgentLoop(
             } catch (e: ModelException) {
                 return AgentOutcome.Failed(e.userMessage)
             }
+            if (!reply.usage.isEmpty) onEvent(AgentEvent.Used(reply.usage))
             when (reply.stop) {
                 StopKind.REFUSAL -> return AgentOutcome.Refused(
                     "Claude declined this request" + (reply.stopDetail?.let { " ($it)." } ?: ".")

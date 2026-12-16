@@ -14,6 +14,8 @@ import dev.jetstream.core.agent.AgentEvent
 import dev.jetstream.core.agent.AgentLoop
 import dev.jetstream.core.agent.AgentOutcome
 import dev.jetstream.core.agent.ModelSession
+import dev.jetstream.core.agent.Pricing
+import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
 import dev.jetstream.core.device.DeviceController
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 
 enum class Phase { IDLE, LISTENING, THINKING, ACTING, ASKING }
 
@@ -67,6 +70,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var listening: Job? = null
     private var question: CompletableDeferred<String?>? = null
     private var confirmation: CompletableDeferred<Boolean>? = null
+    private var taskUsage = Usage()
     private var voiceArmed = false
     @Volatile
     private var streamingLine = false
@@ -205,10 +209,12 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private fun start(agent: AgentLoop, request: String, onDone: (AgentOutcome?) -> Unit = {}) {
         task = scope.launch {
             var outcome: AgentOutcome? = null
+            taskUsage = Usage()
             try {
                 outcome = agent.run(request)
                 Log.i(TAG, "task ended: " + describe(outcome))
                 val spoken = report(outcome)
+                reportUsage()
                 mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
                 if (settings.settings.value.speakReplies) voiceOut.speak(spoken)
                 if (settings.settings.value.handsFree && voiceArmed) listen()
@@ -250,9 +256,26 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
             is AgentEvent.ToolFinished ->
                 Log.i(TAG, "${event.call.name} -> ${if (event.outcome.isError) "error: " else ""}${event.outcome.message}")
+            is AgentEvent.Used -> taskUsage += event.usage
             is AgentEvent.Observed -> Unit
         }
     }
+
+    /** One quiet line per task: what it used and roughly what that costs at list prices. */
+    private fun reportUsage() {
+        val usage = taskUsage
+        if (usage.isEmpty) return
+        val current = settings.settings.value
+        val cost = Pricing.estimateUsd(current.model, current.fastMode, usage)
+            ?.let { if (it < 0.01) ", under 1 cent" else String.format(Locale.US, ", about $%.2f", it) }.orEmpty()
+        val cached = if (usage.cacheReadTokens > 0) " (${count(usage.cacheReadTokens)} from cache)" else ""
+        val line = "Used ${count(usage.totalInputTokens)} input tokens$cached and ${count(usage.outputTokens)} output$cost. Estimate only."
+        Log.i(TAG, "usage: $line")
+        append(Speaker.SYSTEM, line)
+    }
+
+    private fun count(tokens: Long): String =
+        if (tokens < 1000) tokens.toString() else String.format(Locale.US, "%.1fk", tokens / 1000.0)
 
     private suspend fun askUser(questionText: String): String? {
         val answer = CompletableDeferred<String?>()
@@ -299,6 +322,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
                 return@launch
             }
             mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
+            if (voiceIn.languageUnavailable) {
+                voiceArmed = false
+                fail("Speech recognition is not set up for this device's language. Install a speech language pack, or type instead.")
+                return@launch
+            }
             val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
             if (voiceArmed && (question != null || confirmation != null || idleHandsFree)) {
                 delay(RELISTEN_DELAY_MS)

@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import dev.jetstream.core.agent.AgentConfig
+import dev.jetstream.core.agent.AgentEvent
 import dev.jetstream.core.agent.AgentLoop
 import dev.jetstream.core.agent.AgentOutcome
+import dev.jetstream.core.agent.Pricing
+import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.claude.ClaudeModelSession
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
@@ -43,6 +46,8 @@ class AgentLoopOverHttpTest {
     @AfterTest
     fun stop() = server.stop(0)
 
+    private val used = mutableListOf<Usage>()
+
     private fun loop(): AgentLoop {
         val config = AgentConfig(settleMs = 0)
         val client = AnthropicOkHttpClient.builder()
@@ -50,7 +55,7 @@ class AgentLoopOverHttpTest {
             .baseUrl("http://127.0.0.1:${server.address.port}")
             .maxRetries(0)
             .build()
-        return AgentLoop(device, ClaudeModelSession(client, config), config)
+        return AgentLoop(device, ClaudeModelSession(client, config), config) { if (it is AgentEvent.Used) used += it.usage }
     }
 
     private fun event(data: String) = "event: ${json.readTree(data)["type"].asText()}\ndata: $data\n\n"
@@ -131,11 +136,25 @@ class AgentLoopOverHttpTest {
         assertEquals(listOf("text"), results[0]["content"].types(), "only the last result carries the screenshot")
         assertEquals(listOf("text", "image", "text"), results[1]["content"].types())
 
+        assertEquals(3, used.size)
+        assertEquals(Usage(inputTokens = 2100, cacheReadTokens = 1800, outputTokens = 40), used.first())
+        assertEquals(Usage(inputTokens = 6300, cacheReadTokens = 5400, outputTokens = 120), used.reduce(Usage::plus))
+
         requests.forEach { request ->
             assertEquals(1, request["system"].size())
             assertEquals(requests[0]["tools"], request["tools"], "tools must not change, or the prompt cache is lost")
             assertEquals(requests[0]["system"], request["system"])
         }
+    }
+
+    @Test
+    fun `cost estimates follow the price table, fast mode and the cache`() {
+        val usage = Usage(inputTokens = 1_000_000, cacheReadTokens = 1_000_000, cacheWriteTokens = 1_000_000, outputTokens = 100_000)
+        assertEquals(8.0 + 0.20 + 10.0 + 4.0, Pricing.estimateUsd("claude-fable-5-2", fastMode = false, usage)!!, 1e-9)
+        assertEquals(2 * (8.0 + 0.20 + 10.0 + 4.0), Pricing.estimateUsd("claude-fable-5-2", fastMode = true, usage)!!, 1e-9)
+        assertEquals(2.0 + 0.10 + 2.5 + 1.0, Pricing.estimateUsd("claude-sonnet-5-5", fastMode = true, usage)!!, 1e-9)
+        assertEquals(null, Pricing.estimateUsd("some-future-model", fastMode = false, usage))
+        assertTrue(Usage().isEmpty)
     }
 
     @Test

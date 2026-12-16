@@ -3,4 +3,5 @@
     <string name="app_name">JetStream</string>
     <string name="accessibility_summary">Lets JetStream see the screen and touch it for you.</string>
     <string name="accessibility_description">JetStream uses this service to carry out what you ask: it takes screenshots, reads the names of on-screen controls, and performs taps, swipes and typing on your behalf. Screenshots and control names are sent to Anthropic\'s API with your own API key while a task runs, and only then. JetStream does not type into password fields and does not look at or act inside banking, wallet, payment, password manager or authenticator apps. Press volume down twice to stop it at any time.</string>
+    <string name="tile_label">Ask JetStream</string>
 </resources>
