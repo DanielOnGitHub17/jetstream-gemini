@@ -69,10 +69,11 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onDemoMode: (Boolean) -> Unit,
     onRunDemo: () -> Unit,
+    onConfirm: (Boolean) -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { CommandBar(state, checklist, onSend, onStop, onMic) },
+        bottomBar = { CommandBar(state, checklist, onSend, onStop, onMic, onConfirm) },
     ) { padding ->
         val listState = rememberLazyListState()
         LaunchedEffect(state.transcript.size, state.transcript.lastOrNull()?.text?.length) {
@@ -257,6 +258,7 @@ private fun CommandBar(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onMic: () -> Unit,
+    onConfirm: (Boolean) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     val send = {
@@ -279,6 +281,13 @@ private fun CommandBar(
                     maxLines = 2,
                 )
             }
+            if (state.confirming != null) {
+                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
+                    FilledTonalButton(onClick = { onConfirm(false) }) { Text("Deny") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { onConfirm(true) }) { Text("Allow") }
+                }
+            }
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = text,
@@ -287,6 +296,7 @@ private fun CommandBar(
                     placeholder = {
                         Text(
                             when {
+                                state.confirming != null -> "Allow or deny above, or type yes or no"
                                 state.phase == Phase.ASKING -> "Type your answer"
                                 state.busy -> "Redirect it mid-task"
                                 checklist.demo -> "Demo mode: anything here runs the demo"

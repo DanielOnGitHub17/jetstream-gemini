@@ -17,6 +17,7 @@ import dev.jetstream.core.agent.ModelSession
 import dev.jetstream.core.claude.ClaudeModelSession
 import dev.jetstream.core.demo.DemoModelSession
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,8 @@ data class RuntimeState(
     val phase: Phase = Phase.IDLE,
     val status: String = "",
     val transcript: List<Line> = emptyList(),
+    /** Set while a risky action is waiting for Allow or Deny. */
+    val confirming: String? = null,
 ) {
     val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
 }
@@ -63,6 +66,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     private var task: Job? = null
     private var listening: Job? = null
     private var question: CompletableDeferred<String?>? = null
+    private var confirmation: CompletableDeferred<Boolean>? = null
     private var voiceArmed = false
     @Volatile
     private var streamingLine = false
@@ -71,7 +75,8 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     init {
         scope.launch {
             state.collect { s ->
-                JetStreamAccessibilityService.connected.value?.overlay?.render(s.status, s.busy, s.phase == Phase.LISTENING)
+                JetStreamAccessibilityService.connected.value?.overlay
+                    ?.render(s.status, s.busy, s.phase == Phase.LISTENING, s.confirming != null)
             }
         }
     }
@@ -81,6 +86,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         val message = text.trim()
         if (message.isEmpty()) return
         append(Speaker.USER, message)
+        confirmation?.let {
+            it.complete(message.lowercase().trim(' ', '.', '!') in YES_WORDS)
+            return
+        }
         question?.let {
             it.complete(message)
             return
@@ -124,7 +133,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     private fun demoLoop(device: DeviceController, current: AppSettings) =
-        AgentLoop(device, DemoModelSession(), current.agentConfig(), current.safetyPolicy(), ::askUser, ::handle)
+        AgentLoop(device, DemoModelSession(), current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle)
 
     /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
     fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
@@ -134,7 +143,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             return
         }
         val current = settings.settings.value
-        val agent = AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser) {
+        val agent = AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm) {
             onEvent(it)
             handle(it)
         }
@@ -146,12 +155,18 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         voiceArmed = false
         listening?.cancel()
         question?.complete(null)
+        confirmation?.complete(false)
         voiceOut.stop()
         if (task?.isActive == true) {
             task?.cancel()
             append(Speaker.SYSTEM, "Stopped.")
         }
-        mutableState.update { it.copy(phase = Phase.IDLE, status = "Stopped") }
+        mutableState.update { it.copy(phase = Phase.IDLE, status = "Stopped", confirming = null) }
+    }
+
+    /** Allow or Deny from the pill or the app, for the risky action that is waiting. */
+    fun answerConfirmation(allow: Boolean) {
+        confirmation?.complete(allow)
     }
 
     fun newConversation() {
@@ -181,7 +196,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     private fun newLoop(device: DeviceController, session: ModelSession, current: AppSettings): AgentLoop =
-        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, ::handle).also {
+        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, current.riskGate(), ::confirm, ::handle).also {
             loop = it
             loopSettings = current
             loopDevice = device
@@ -245,6 +260,27 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         }
     }
 
+    /** Pauses the task until the user allows or denies a risky tap. No answer in time counts as no. */
+    private suspend fun confirm(target: RiskyTarget): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        confirmation = answer
+        val prompt = "Allow JetStream to press \"${target.label}\"?"
+        append(Speaker.ASSISTANT, prompt)
+        mutableState.update { it.copy(phase = Phase.ASKING, status = prompt, confirming = prompt) }
+        Log.i(TAG, "confirm: waiting for Allow or Deny on \"${target.label}\" (matched \"${target.term}\")")
+        try {
+            if (settings.settings.value.speakReplies) voiceOut.speak(prompt)
+            if (voiceArmed && listening?.isActive != true) listen()
+            val allowed = withTimeoutOrNull(ANSWER_TIMEOUT_MS) { answer.await() } ?: false
+            Log.i(TAG, "confirm: ${if (allowed) "allowed" else "denied"}")
+            append(Speaker.SYSTEM, if (allowed) "Allowed." else "Denied.")
+            return allowed
+        } finally {
+            confirmation = null
+            mutableState.update { it.copy(confirming = null) }
+        }
+    }
+
     private fun listen() {
         listening?.cancel()
         listening = scope.launch {
@@ -256,7 +292,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             }
             mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
             val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
-            if (voiceArmed && (question != null || idleHandsFree)) {
+            if (voiceArmed && (question != null || confirmation != null || idleHandsFree)) {
                 delay(RELISTEN_DELAY_MS)
                 listen()
             }
@@ -311,5 +347,6 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val MAX_LINES = 200
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
+        val YES_WORDS = setOf("yes", "yeah", "yep", "allow", "allow it", "ok", "okay", "go ahead", "do it", "sure", "confirm")
     }
 }

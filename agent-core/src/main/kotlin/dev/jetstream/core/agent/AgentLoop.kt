@@ -1,6 +1,8 @@
 package dev.jetstream.core.agent
 
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.safety.RiskGate
+import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.screen.ScreenshotSizer
@@ -41,9 +43,11 @@ class AgentLoop(
     private val config: AgentConfig = AgentConfig(),
     private val policy: SafetyPolicy = SafetyPolicy(),
     askUser: suspend (String) -> String? = { null },
+    riskGate: RiskGate? = null,
+    confirm: suspend (RiskyTarget) -> Boolean = { false },
     private val onEvent: (AgentEvent) -> Unit = {},
 ) {
-    private val executor = ToolExecutor(device, policy, askUser)
+    private val executor = ToolExecutor(device, policy, askUser, riskGate, confirm)
     private val running = Mutex()
     private val injected = ConcurrentLinkedQueue<String>()
     private var owed: List<ToolResult> = emptyList()

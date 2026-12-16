@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = { showSettings = true },
                         onDemoMode = { on -> app.settings.update { it.copy(engine = if (on) Engine.DEMO else Engine.CLAUDE) } },
                         onRunDemo = { app.runtime.runDemo() },
+                        onConfirm = app.runtime::answerConfirmation,
                     )
                 }
             }
