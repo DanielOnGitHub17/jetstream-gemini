@@ -1,0 +1,293 @@
+package dev.jetstream.app.agent
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Log
+import dev.jetstream.app.service.JetStreamAccessibilityService
+import dev.jetstream.app.settings.AppSettings
+import dev.jetstream.app.settings.SettingsStore
+import dev.jetstream.app.voice.VoiceInput
+import dev.jetstream.app.voice.VoiceOutput
+import dev.jetstream.core.agent.AgentEvent
+import dev.jetstream.core.agent.AgentLoop
+import dev.jetstream.core.agent.AgentOutcome
+import dev.jetstream.core.agent.ModelSession
+import dev.jetstream.core.claude.ClaudeModelSession
+import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.tools.ToolCall
+import dev.jetstream.core.tools.ToolCatalog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class Phase { IDLE, LISTENING, THINKING, ACTING, ASKING }
+
+enum class Speaker { USER, ASSISTANT, SYSTEM }
+
+data class Line(val speaker: Speaker, val text: String)
+
+data class RuntimeState(
+    val phase: Phase = Phase.IDLE,
+    val status: String = "",
+    val transcript: List<Line> = emptyList(),
+) {
+    val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
+}
+
+/**
+ * Glue between the UI, voice, the accessibility service and the core agent loop. Everything here
+ * runs on the main thread; the core does its own dispatching for network and device work.
+ */
+class AgentRuntime(private val context: Context, private val settings: SettingsStore) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val voiceIn = VoiceInput(context)
+    private val voiceOut by lazy { VoiceOutput(context) }
+
+    private val mutableState = MutableStateFlow(RuntimeState())
+    val state: StateFlow<RuntimeState> get() = mutableState
+
+    private var loop: AgentLoop? = null
+    private var loopSettings: AppSettings? = null
+    private var task: Job? = null
+    private var listening: Job? = null
+    private var question: CompletableDeferred<String?>? = null
+    private var voiceArmed = false
+    @Volatile
+    private var streamingLine = false
+    private var loopDevice: DeviceController? = null
+
+    init {
+        scope.launch {
+            state.collect { s ->
+                JetStreamAccessibilityService.connected.value?.overlay?.render(s.status, s.busy, s.phase == Phase.LISTENING)
+            }
+        }
+    }
+
+    /** A typed or spoken message: an answer to a pending question, a redirect, or a new task. */
+    fun submit(text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        append(Speaker.USER, message)
+        question?.let {
+            it.complete(message)
+            return
+        }
+        if (task?.isActive == true) {
+            loop?.inject(message)
+            setStatus("Got it")
+            return
+        }
+        val device = JetStreamAccessibilityService.connected.value
+        if (device == null) {
+            fail("Turn on the JetStream accessibility service first.")
+            return
+        }
+        val key = settings.apiKey()
+        if (key == null) {
+            fail("Add your Anthropic API key in JetStream first.")
+            return
+        }
+        val current = settings.settings.value
+        val agent = loop?.takeIf { loopSettings == current && loopDevice === device }
+            ?: newLoop(device, ClaudeModelSession.create(key, current.agentConfig()), current)
+        start(agent, message)
+    }
+
+    /** Runs fixed model turns through the real loop and device. Used by the debug self-test. */
+    fun runScripted(session: ModelSession, request: String, onEvent: (AgentEvent) -> Unit, onDone: (AgentOutcome?) -> Unit) {
+        val device = JetStreamAccessibilityService.connected.value
+        if (device == null || task?.isActive == true) {
+            onDone(null)
+            return
+        }
+        val current = settings.settings.value
+        val agent = AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser) {
+            onEvent(it)
+            handle(it)
+        }
+        append(Speaker.USER, request)
+        start(agent, request, onDone)
+    }
+
+    fun stop() {
+        voiceArmed = false
+        listening?.cancel()
+        question?.complete(null)
+        voiceOut.stop()
+        if (task?.isActive == true) {
+            task?.cancel()
+            append(Speaker.SYSTEM, "Stopped.")
+        }
+        mutableState.update { it.copy(phase = Phase.IDLE, status = "Stopped") }
+    }
+
+    fun newConversation() {
+        stop()
+        loop = null
+        mutableState.value = RuntimeState()
+    }
+
+    fun micPressed() {
+        if (listening?.isActive == true) {
+            voiceArmed = false
+            listening?.cancel()
+            mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
+            return
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            fail("Allow the microphone in the JetStream app to talk to it.")
+            return
+        }
+        if (!voiceIn.available) {
+            fail("No speech recognizer is installed on this device.")
+            return
+        }
+        voiceArmed = true
+        voiceOut.stop()
+        listen()
+    }
+
+    private fun newLoop(device: DeviceController, session: ModelSession, current: AppSettings): AgentLoop =
+        AgentLoop(device, session, current.agentConfig(), current.safetyPolicy(), ::askUser, ::handle).also {
+            loop = it
+            loopSettings = current
+            loopDevice = device
+        }
+
+    private fun start(agent: AgentLoop, request: String, onDone: (AgentOutcome?) -> Unit = {}) {
+        task = scope.launch {
+            var outcome: AgentOutcome? = null
+            try {
+                outcome = agent.run(request)
+                Log.i(TAG, "task ended: ${outcome::class.simpleName}" + ((outcome as? AgentOutcome.Failed)?.let { ", ${it.message}" } ?: ""))
+                val spoken = report(outcome)
+                mutableState.update { it.copy(phase = Phase.IDLE, status = spoken.take(120)) }
+                if (settings.settings.value.speakReplies) voiceOut.speak(spoken)
+                if (settings.settings.value.handsFree && voiceArmed) listen()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "task failed", e)
+                fail("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                onDone(outcome)
+            }
+        }
+    }
+
+    private fun report(outcome: AgentOutcome): String = when (outcome) {
+        is AgentOutcome.Completed -> outcome.text.ifBlank { "Done." }.also { if (outcome.text.isBlank()) append(Speaker.ASSISTANT, it) }
+        is AgentOutcome.StepLimit ->
+            "I stopped after ${outcome.steps} steps. Say continue if you want me to keep going.".also { append(Speaker.SYSTEM, it) }
+        is AgentOutcome.Refused -> outcome.message.also { append(Speaker.SYSTEM, it) }
+        is AgentOutcome.Failed -> outcome.message.also { append(Speaker.SYSTEM, it) }
+    }
+
+    private fun handle(event: AgentEvent) {
+        when (event) {
+            is AgentEvent.Thinking -> {
+                streamingLine = false
+                mutableState.update { it.copy(phase = Phase.THINKING, status = "Thinking…") }
+            }
+            is AgentEvent.AssistantText -> appendStreaming(event.text)
+            is AgentEvent.ToolStarted ->
+                mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
+            is AgentEvent.ToolFinished ->
+                if (event.outcome.isError) Log.i(TAG, "${event.call.name} -> ${event.outcome.message}")
+            is AgentEvent.Observed -> Unit
+        }
+    }
+
+    private suspend fun askUser(questionText: String): String? {
+        val answer = CompletableDeferred<String?>()
+        question = answer
+        append(Speaker.ASSISTANT, questionText)
+        mutableState.update { it.copy(phase = Phase.ASKING, status = questionText) }
+        try {
+            if (settings.settings.value.speakReplies) voiceOut.speak(questionText)
+            if (voiceArmed && listening?.isActive != true) listen()
+            return withTimeoutOrNull(ANSWER_TIMEOUT_MS) { answer.await() }
+        } finally {
+            question = null
+        }
+    }
+
+    private fun listen() {
+        listening?.cancel()
+        listening = scope.launch {
+            mutableState.update { it.copy(phase = if (it.busy) it.phase else Phase.LISTENING, status = "Listening…") }
+            val heard = voiceIn.listen { partial -> setStatus(partial) }
+            if (heard != null) {
+                submit(heard)
+                return@launch
+            }
+            mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
+            val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
+            if (voiceArmed && (question != null || idleHandsFree)) {
+                delay(RELISTEN_DELAY_MS)
+                listen()
+            }
+        }
+    }
+
+    private fun describe(call: ToolCall): String = when (call.name) {
+        ToolCatalog.TAP -> "Tapping"
+        ToolCatalog.DOUBLE_TAP -> "Double-tapping"
+        ToolCatalog.LONG_PRESS -> "Pressing and holding"
+        ToolCatalog.SWIPE -> "Swiping"
+        ToolCatalog.DRAG -> "Dragging"
+        ToolCatalog.PINCH -> "Pinching"
+        ToolCatalog.MULTI_TOUCH -> "Multi-touch gesture"
+        ToolCatalog.TYPE_TEXT -> "Typing"
+        ToolCatalog.PRESS_KEY -> "Pressing ${call.input["key"] ?: "a key"}"
+        ToolCatalog.OPEN_APP -> "Opening ${call.input["name"] ?: "an app"}"
+        ToolCatalog.WAIT -> "Waiting"
+        ToolCatalog.SCREENSHOT -> "Looking at the screen"
+        ToolCatalog.ASK_USER -> "Asking you"
+        else -> call.name
+    }
+
+    private fun appendStreaming(delta: String) {
+        mutableState.update { s ->
+            val last = s.transcript.lastOrNull()
+            val transcript = if (streamingLine && last?.speaker == Speaker.ASSISTANT) {
+                s.transcript.dropLast(1) + last.copy(text = last.text + delta)
+            } else {
+                s.transcript + Line(Speaker.ASSISTANT, delta)
+            }
+            s.copy(transcript = transcript.takeLast(MAX_LINES), status = transcript.last().text.takeLast(120))
+        }
+        streamingLine = true
+    }
+
+    private fun append(speaker: Speaker, text: String) {
+        streamingLine = false
+        mutableState.update { it.copy(transcript = (it.transcript + Line(speaker, text)).takeLast(MAX_LINES)) }
+    }
+
+    private fun setStatus(text: String) = mutableState.update { it.copy(status = text) }
+
+    private fun fail(message: String) {
+        append(Speaker.SYSTEM, message)
+        mutableState.update { it.copy(phase = Phase.IDLE, status = message) }
+        if (settings.settings.value.speakReplies) scope.launch { voiceOut.speak(message) }
+    }
+
+    private companion object {
+        const val TAG = "JetStream"
+        const val MAX_LINES = 200
+        const val ANSWER_TIMEOUT_MS = 90_000L
+        const val RELISTEN_DELAY_MS = 500L
+    }
+}

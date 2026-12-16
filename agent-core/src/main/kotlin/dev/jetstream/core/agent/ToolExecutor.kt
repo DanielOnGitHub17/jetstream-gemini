@@ -124,13 +124,35 @@ class ToolExecutor(
                 isError = true,
             )
         }
-        return if (device.openApp(app.packageName)) ToolOutcome("Opened ${app.label}.")
-        else ToolOutcome("${app.label} could not be opened.", isError = true)
+        val before = device.currentPackage()
+        if (!device.openApp(app.packageName)) return ToolOutcome("${app.label} could not be opened.", isError = true)
+        return if (awaitForeground(app.packageName, before)) ToolOutcome("Opened ${app.label}.")
+        else ToolOutcome("Asked the system to open ${app.label}, but it is not in front yet. Check the next screenshot.")
+    }
+
+    /**
+     * A launch is asynchronous; without this the next screenshot can still show the previous app.
+     * Some apps come up under a different package than their launcher entry, so a foreground
+     * that has changed and stayed changed also counts.
+     */
+    private suspend fun awaitForeground(packageName: String, before: String?): Boolean {
+        var changedPolls = 0
+        repeat(FOREGROUND_POLLS) {
+            val current = device.currentPackage()
+            if (current == packageName) return true
+            if (current != null && current != before && ++changedPolls >= SETTLED_POLLS) return true
+            delay(FOREGROUND_POLL_MS)
+        }
+        return device.currentPackage() == packageName
     }
 
     private fun CoordinateMapper.point(p: ImagePoint) = toDisplay(p.x, p.y)
 
     private companion object {
+        const val FOREGROUND_POLLS = 12
+        const val FOREGROUND_POLL_MS = 250L
+        const val SETTLED_POLLS = 3
+
         val PASSWORD_REFUSAL = ToolOutcome(
             "Refused: the focused field is a password field. JetStream never types passwords; " +
                 "ask the user to enter it themselves.",

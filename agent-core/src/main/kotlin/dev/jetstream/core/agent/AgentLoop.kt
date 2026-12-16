@@ -4,6 +4,7 @@ import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.safety.SafetyPolicy
 import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.screen.ScreenshotSizer
+import dev.jetstream.core.screen.Size
 import dev.jetstream.core.tools.ParseResult
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolInputParser
@@ -24,6 +25,7 @@ sealed interface AgentEvent {
     data class AssistantText(val text: String) : AgentEvent
     data class ToolStarted(val call: ToolCall) : AgentEvent
     data class ToolFinished(val call: ToolCall, val outcome: ToolOutcome) : AgentEvent
+    data class Observed(val image: Size, val display: Size, val elements: Int, val foreground: String?) : AgentEvent
 }
 
 /**
@@ -166,9 +168,11 @@ class AgentLoop(
         mapper = current
         val header = "Screenshot ${shot.imageSize.width}x${shot.imageSize.height} px" +
             (pkg?.let { ", foreground app $it" } ?: "") + ". Element centres are in screenshot pixels."
+        val elements = device.uiTree()
+        onEvent(AgentEvent.Observed(shot.imageSize, shot.displaySize, elements.size, pkg))
         return listOf(
             Part.Image(shot.jpeg),
-            Part.Text(header + "\n" + ElementFormatter.format(device.uiTree(), current, config.maxElements)),
+            Part.Text(header + "\n" + ElementFormatter.format(elements, current, config.maxElements)),
         )
     }
 
