@@ -12,10 +12,11 @@ import dev.jetstream.core.agent.ModelErrorKind
 import dev.jetstream.core.agent.ModelException
 import dev.jetstream.core.agent.Provider
 import dev.jetstream.core.agent.SpeechKind
-import dev.jetstream.core.agent.TaskState
 import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.agent.UtteranceJudge
 import dev.jetstream.core.agent.Verdict
+import dev.jetstream.core.attention.Moment
+import dev.jetstream.core.attention.Scene
 import dev.jetstream.core.claude.ClaudeModelSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -26,7 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Which small model sorts mid-task speech. Each sends the utterance and the task's plan to [host]. */
+/** Which small model sorts speech. Each sends the utterance and the [Scene] to [host]. */
 enum class JudgeChoice(val label: String, val model: String, val provider: Provider) {
     HAIKU("Claude Haiku 5.5", "claude-haiku-5-5", Provider.ANTHROPIC),
     LUNA("GPT-6 Luna", "gpt-6-luna", Provider.OPENAI),
@@ -67,15 +68,15 @@ object Judges {
 }
 
 class ClaudeJudge(private val apiKey: String, private val model: String) : UtteranceJudge {
-    override suspend fun judge(utterance: String, state: TaskState): Verdict {
+    override suspend fun judge(utterance: String, scene: Scene): Verdict {
         val params = MessageCreateParams.builder()
             .model(model)
             .maxTokens(MAX_TOKENS)
-            .systemOfBetaTextBlockParams(listOf(BetaTextBlockParam.builder().text(Triage.PROMPT).build()))
+            .systemOfBetaTextBlockParams(listOf(BetaTextBlockParam.builder().text(Triage.prompt(scene.moment)).build()))
             .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())
             .putAdditionalBodyProperty("thinking", JsonValue.from(mapOf("type" to "disabled")))
             .addUserMessageOfContentBlockParams(
-                listOf(BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(Triage.describe(state, utterance)).build()))
+                listOf(BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text(Triage.describe(scene, utterance)).build()))
             )
             .build()
         val message = try {
@@ -83,7 +84,7 @@ class ClaudeJudge(private val apiKey: String, private val model: String) : Utter
         } catch (e: AnthropicException) {
             throw ModelException(ModelErrorKind.UNKNOWN, "The triage model could not be reached.", e)
         }
-        return Triage.parse(message.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString(""))
+        return Triage.parse(message.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString(""), scene.moment)
     }
 
     private companion object {
@@ -97,13 +98,13 @@ class OpenAiJudge(
     private val url: String = "https://api.openai.com/v1/responses",
     private val http: OkHttpClient = Judges.http,
 ) : UtteranceJudge {
-    override suspend fun judge(utterance: String, state: TaskState): Verdict {
+    override suspend fun judge(utterance: String, scene: Scene): Verdict {
         val reply = Judges.post(
             url, apiKey,
             mapOf(
                 "model" to model,
-                "instructions" to Triage.PROMPT,
-                "input" to Triage.describe(state, utterance),
+                "instructions" to Triage.prompt(scene.moment),
+                "input" to Triage.describe(scene, utterance),
                 "reasoning" to mapOf("effort" to "none"),
                 "max_output_tokens" to 60,
                 "store" to false,
@@ -112,7 +113,7 @@ class OpenAiJudge(
         )
         val text = reply.path("output").filter { it.path("type").asText() == "message" }
             .flatMap { it.path("content").toList() }.joinToString("") { it.path("text").asText("") }
-        return Triage.parse(text)
+        return Triage.parse(text, scene.moment)
     }
 }
 
@@ -122,23 +123,25 @@ class JevJudge(
     private val url: String = "https://openrouter.ai/api/v1/decisions",
     private val http: OkHttpClient = Judges.http,
 ) : UtteranceJudge {
-    override suspend fun judge(utterance: String, state: TaskState): Verdict {
+    override suspend fun judge(utterance: String, scene: Scene): Verdict {
+        val prompt = Triage.prompt(scene.moment)
+        val criteria = Triage.LABEL.findAll(prompt).associate { it.groupValues[1] to it.groupValues[2] }
         val reply = Judges.post(
             url, apiKey,
             mapOf(
                 "model" to model,
-                "state" to Triage.describe(state, utterance),
-                "questions" to mapOf("kind" to mapOf("type" to "choice", "instructions" to INSTRUCTIONS, "criteria" to CRITERIA)),
+                "state" to Triage.describe(scene, utterance),
+                "questions" to mapOf("kind" to mapOf("type" to "choice", "instructions" to prompt.substringBefore("\n\n"), "criteria" to criteria)),
             ),
             http,
         )
         val answer = reply.path("answers").path("kind")
-        val kind = SpeechKind.entries.firstOrNull { it.name == answer.path("choice").asText() } ?: SpeechKind.UNSURE
+        val kind = Triage.kinds(scene.moment).firstOrNull { it.name == answer.path("choice").asText() } ?: SpeechKind.UNSURE
         val sure = answer.path("probabilities").path(kind.name).asDouble(0.0)
-        // Dropping a command and interrupting work are the two costly mistakes, so those need a confident answer.
-        val guarded = kind in setOf(SpeechKind.IGNORE, SpeechKind.CORRECTION, SpeechKind.STOP) && sure < FLOOR
+        // Acting on side talk is always costly, so that needs a confident answer. Dropping a sentence is costly only during a task.
+        val needsToBeSure = kind in ACTING || (kind == SpeechKind.IGNORE && scene.moment is Moment.Working)
         return when {
-            guarded -> Verdict(SpeechKind.UNSURE, source = "judge")
+            needsToBeSure && sure < FLOOR -> Verdict(SpeechKind.UNSURE, source = "judge")
             // It writes no text, so a question goes to the model doing the task.
             kind == SpeechKind.QUESTION -> Verdict(SpeechKind.NEW_GOAL, source = "judge")
             else -> Verdict(kind, source = "judge")
@@ -147,8 +150,6 @@ class JevJudge(
 
     companion object {
         const val FLOOR = 0.9
-        private val INSTRUCTIONS = Triage.PROMPT.substringBefore("\n\n")
-        private val CRITERIA: Map<String, String> = Regex("^([A-Z_]+): (.*)$", RegexOption.MULTILINE)
-            .findAll(Triage.PROMPT).associate { it.groupValues[1] to it.groupValues[2] }
+        private val ACTING = setOf(SpeechKind.CORRECTION, SpeechKind.STOP, SpeechKind.REQUEST, SpeechKind.ANSWER)
     }
 }
