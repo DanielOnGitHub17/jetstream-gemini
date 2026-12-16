@@ -42,6 +42,7 @@ import java.io.IOException
  * With `--es live_wav request.wav` it opens a GPT-Live session and plays that file (24 kHz, 16-bit, mono, in
  * the app's external files directory) into it in place of the microphone; `--ez live_stop true` ends it.
  * With `--ez mic true` it presses the mic button, and with `--ez on_device_speech false` it switches to the default recognizer.
+ * With `--ez pc_bridge true` it turns the PC bridge on.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
@@ -83,6 +84,11 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
         if (intent.getBooleanExtra("live_stop", false)) {
             runtime.stop()
+            return
+        }
+        if (intent.hasExtra("pc_bridge")) {
+            val on = intent.getBooleanExtra("pc_bridge", false)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(pcBridge = on) }
             return
         }
         if (intent.hasExtra("on_device_speech")) {
