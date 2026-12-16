@@ -30,6 +30,9 @@ class ToolExecutor(
     private val riskGate: RiskGate? = null,
     private val confirm: suspend (RiskyTarget) -> Boolean = { false },
 ) {
+    /** Where the last touch landed, which is the pane a bare "scroll down" most likely means. */
+    private var lastTouched: Point? = null
+
     suspend fun execute(action: AgentAction, mapper: CoordinateMapper?): ToolOutcome {
         blockedReason(action)?.let { return ToolOutcome(it, isError = true) }
         deniedReason(action, mapper)?.let { return ToolOutcome(it, isError = true) }
@@ -70,6 +73,7 @@ class ToolExecutor(
             is AgentAction.SetToggle -> setToggle(action)
             is AgentAction.OpenSettings -> openSettings(action.page)
             is AgentAction.ScrollToText -> scrollToText(action)
+            is AgentAction.Scroll -> scroll(action)
             is AgentAction.Finish -> ToolOutcome("Finished.")
             is AgentAction.SetTimer ->
                 if (device.setTimer(action.seconds, action.label)) ToolOutcome("Timer started for ${action.seconds} seconds.")
@@ -152,6 +156,7 @@ class ToolExecutor(
     private suspend fun tapOn(element: UiElement, tree: List<UiElement>): String? {
         val at = Point(element.bounds.centerX, element.bounds.centerY)
         refusal(riskGate?.let { it.target(element) ?: it.targetAt(at, tree) })?.let { return it }
+        lastTouched = at
         return if (device.dispatch(Gestures.tap(at))) null else "The system did not perform the tap."
     }
 
@@ -204,20 +209,48 @@ class ToolExecutor(
         return ToolOutcome("Asked for ${page.label} settings, but the screen has not changed. Check the next screenshot.", isError = true)
     }
 
+    private suspend fun scroll(action: AgentAction.Scroll): ToolOutcome {
+        var tree = device.uiTree()
+        val word = action.direction.name.lowercase()
+        var moved = 0
+        var where = ""
+        repeat(action.pages) {
+            val area = ScrollTargets.choose(tree, action.within, lastTouched, action.direction)
+            val display = device.displaySize()
+            // Some apps draw lists that do not say they scroll; the whole window is the best guess left.
+            val bounds = area?.bounds ?: Bounds(0f, 0f, display.width.toFloat(), display.height.toFloat())
+            if (area != null && where.isEmpty()) {
+                where = ScrollTargets.holds(tree, area).joinToString(", ") { "\"$it\"" }.let { if (it.isEmpty()) "" else " in the part holding $it" }
+            }
+            val (from, to) = ScrollTargets.swipe(bounds, action.direction)
+            if (!device.dispatch(Gestures.swipe(from, to, SCROLL_MS))) return ToolOutcome("The system did not perform the scroll.", isError = true)
+            lastTouched = from
+            device.awaitIdle(QUIET_MS, PAGE_SETTLE_MS)
+            val next = device.uiTree()
+            if (ScreenFinder.signature(next) == ScreenFinder.signature(tree)) {
+                return if (moved == 0) {
+                    ToolOutcome("Nothing moved when scrolling $word$where: it is already at the end, or that part does not scroll. Name text inside the part that should scroll.", isError = true)
+                } else ToolOutcome("Scrolled $word $moved of ${action.pages} pages$where, then reached the end.")
+            }
+            tree = next
+            moved++
+        }
+        return ToolOutcome("Scrolled $word ${if (moved == 1) "one page" else "$moved pages"}$where.")
+    }
+
     private suspend fun scrollToText(action: AgentAction.ScrollToText): ToolOutcome {
         fun found(tree: List<UiElement>) = ScreenFinder.labelled(tree, action.text).firstOrNull()
         var tree = lookFor(::found).second
         repeat(MAX_SCROLLS) {
             found(tree)?.let { return ToolOutcome("\"${ScreenFinder.normal(it.text).take(60)}\" is on screen.") }
             val display = device.displaySize()
-            val area = tree.filter { it.scrollable }.maxByOrNull { it.bounds.width * it.bounds.height }?.bounds
+            val area = ScrollTargets.choose(tree, last = lastTouched)?.bounds
                 ?: Bounds(0f, 0f, display.width.toFloat(), display.height.toFloat())
-            val near = area.top + area.height * (if (action.down) 0.75f else 0.25f)
-            val far = area.top + area.height * (if (action.down) 0.25f else 0.75f)
-            if (!device.dispatch(Gestures.swipe(Point(area.centerX, near), Point(area.centerX, far), SCROLL_MS))) {
+            val (from, to) = ScrollTargets.swipe(area, if (action.down) ScrollDirection.DOWN else ScrollDirection.UP)
+            if (!device.dispatch(Gestures.swipe(from, to, SCROLL_MS))) {
                 return ToolOutcome("The system did not perform the scroll.", isError = true)
             }
-            device.awaitIdle(QUIET_MS, SETTLE_MS)
+            device.awaitIdle(QUIET_MS, PAGE_SETTLE_MS)
             val next = device.uiTree()
             if (ScreenFinder.signature(next) == ScreenFinder.signature(tree)) {
                 return ToolOutcome("Reached the end of the list without finding \"${action.text}\".", isError = true)
@@ -235,6 +268,7 @@ class ToolExecutor(
         } catch (e: IllegalArgumentException) {
             return ToolOutcome("Invalid gesture: ${e.message}", isError = true)
         }
+        lastTouched = gesture.strokes.firstOrNull()?.points?.firstOrNull() ?: lastTouched
         return if (device.dispatch(gesture)) ToolOutcome("Done.")
         else ToolOutcome("The system did not perform the gesture.", isError = true)
     }
@@ -313,6 +347,9 @@ class ToolExecutor(
         const val PAGE_POLL_MS = 100L
         const val QUIET_MS = 200L
         const val SETTLE_MS = 1200L
+
+        /** A screen that never goes quiet, such as one playing video, would otherwise cost the full wait on every page. */
+        const val PAGE_SETTLE_MS = 600L
         const val MAX_SCROLLS = 8
         const val SCROLL_MS = 250L
 

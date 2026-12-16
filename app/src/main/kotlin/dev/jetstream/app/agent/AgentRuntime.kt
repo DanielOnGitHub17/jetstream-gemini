@@ -28,6 +28,7 @@ import dev.jetstream.core.agent.StepTiming
 import dev.jetstream.core.agent.Usage
 import dev.jetstream.core.agent.ModelSessions
 import dev.jetstream.core.agent.Provider
+import dev.jetstream.core.openai.OpenAiModelSession
 import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.attention.Attention
 import dev.jetstream.core.attention.Hearing
@@ -45,12 +46,16 @@ import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.voice.ListeningWatch
 import dev.jetstream.core.voice.VoiceMatch
+import dev.jetstream.app.bridge.BridgeServer
+import dev.jetstream.core.bridge.PcBridge
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -62,6 +67,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.Locale
 
 /** [PLAN] is three settings with a spoken correction midway; [SEARCH] is the shorter tour of Settings search. */
@@ -93,6 +99,8 @@ data class RuntimeState(
     val answer: String? = null,
     /** True from the moment the recognizer hears a voice until the sentence is taken. */
     val voiced: Boolean = false,
+    /** True while an agent on a PC is acting through the bridge. */
+    val remote: Boolean = false,
     /** True once the recognizer has said the microphone is open, so "Listening" is never shown on its word alone. */
     val micLive: Boolean = false,
     /** Something heard that may have been meant for JetStream, shown until the user taps to accept or it goes away. */
@@ -106,6 +114,7 @@ data class RuntimeState(
             phase == Phase.ASKING || (showText && (busy || answer == null)) -> status
             alert != null -> alert
             paused -> "Paused"
+            remote -> "PC in control"
             busy -> "Working"
             voiced -> "Hearing you"
             answer != null -> answer
@@ -387,7 +396,7 @@ class AgentRuntime(
     private fun moment(): Moment = when {
         confirmation != null -> Moment.Confirming(asks)
         question != null -> Moment.Asking(asked, asks)
-        task?.isActive == true -> Moment.Working(request, mutableState.value.plan, speechStatus?.first ?: mutableState.value.status)
+        task?.isActive == true -> Moment.Working(if (mutableState.value.remote) "" else request, mutableState.value.plan, speechStatus?.first ?: mutableState.value.status)
         else -> Moment.Idle
     }
 
@@ -518,7 +527,10 @@ class AgentRuntime(
         val current = settings.settings.value
         if (current.engine != Engine.CLAUDE) return
         val key = settings.apiKey() ?: return
-        scope.launch { ClaudeModelSession.warm(key, current.agentConfig()) }
+        scope.launch {
+            if (current.provider == Provider.OPENAI) OpenAiModelSession.warm(key, current.agentConfig())
+            else ClaudeModelSession.warm(key, current.agentConfig())
+        }
     }
 
     fun newConversation() {
@@ -636,6 +648,57 @@ class AgentRuntime(
         mutableState.update { it.copy(hearing = true, status = if (it.busy) it.status else "Listening…") }
         session.start()
         return session
+    }
+
+    private val timings = File(context.filesDir, "timings.log")
+
+    /**
+     * Timing lines go to a small file as well as the log, because a device's log keeps only the
+     * last minute or so. They hold numbers and tool names, never what was said or seen.
+     */
+    private fun journal(line: String) {
+        Log.i(TAG, line)
+        runCatching {
+            if (timings.length() > JOURNAL_BYTES) timings.writeText(timings.readLines().takeLast(JOURNAL_LINES).joinToString("\n", postfix = "\n"))
+            timings.appendText("${java.time.Instant.now()} ${settings.settings.value.provider.name.lowercase()} $line\n")
+        }
+    }
+
+    private var bridge: PcBridge? = null
+    private var bridgeFor: Pair<DeviceController, AppSettings>? = null
+    private var bridgeHeldUntil = 0L
+
+    fun bridgeTools() = PcBridge.TOOLS
+
+    /**
+     * Runs one request from the PC as the task in hand, so that STOP ends it like any other. After
+     * a stop the PC is turned away for a while, with words that tell its agent to ask the user.
+     */
+    suspend fun bridged(what: String, block: suspend (PcBridge) -> JSONObject): JSONObject {
+        val device = JetStreamAccessibilityService.connected.value ?: return BridgeServer.error("JetStream's accessibility service is off on the device.")
+        if (SystemClock.elapsedRealtime() < bridgeHeldUntil) return BridgeServer.error(STOPPED_ON_DEVICE)
+        if (task?.isActive == true) return BridgeServer.error("JetStream is busy with a task started on the device. Wait for it to end.")
+        val current = settings.settings.value
+        val active = bridge?.takeIf { bridgeFor == device to current }
+            ?: PcBridge(device, current.safetyPolicy(), current.riskGate(), ::confirm, current.agentConfig()).also {
+                bridge = it
+                bridgeFor = device to current
+            }
+        val job = scope.async {
+            mutableState.update { it.copy(phase = Phase.ACTING, status = "PC: $what", remote = true, alert = null) }
+            try {
+                block(active)
+            } finally {
+                mutableState.update { it.copy(phase = Phase.IDLE, status = "", remote = false) }
+            }
+        }.also { it.invokeOnCompletion { resumeListening() } }
+        task = job
+        return try {
+            job.await()
+        } catch (e: CancellationException) {
+            bridgeHeldUntil = SystemClock.elapsedRealtime() + BRIDGE_HOLD_MS
+            BridgeServer.error(STOPPED_ON_DEVICE)
+        }
     }
 
     /** Cuts speech short, without starting the speech engine just to tell it to be quiet. */
@@ -780,8 +843,7 @@ class AgentRuntime(
             is AgentEvent.StepTimed -> {
                 val t = event.timing
                 taskSteps += t
-                Log.i(
-                    TAG,
+                journal(
                     "timing: step ${t.step} observe=${t.observeMs} first_byte=${t.firstByteMs} reply=${t.replyMs} act=${t.actMs} " +
                         "settle=${t.settleMs} in=${t.usage.totalInputTokens} cached=${t.usage.cacheReadTokens} " +
                         "out=${t.usage.outputTokens} tools=${t.tools.joinToString("+").ifEmpty { "none" }}",
@@ -824,8 +886,7 @@ class AgentRuntime(
         val settling = taskSteps.sumOf { it.settleMs }
         val actions = taskSteps.sumOf { it.tools.size } + (repeated?.actions ?: 0)
         val repeating = repeated?.tookMs ?: 0
-        Log.i(
-            TAG,
+        journal(
             "timing: task total=$total requests=${taskSteps.size} actions=$actions model=$model screen=$screen " +
                 "act=$acting settle=$settling repeat=$repeating other=${total - model - screen - acting - settling - repeating}",
         )
@@ -925,6 +986,8 @@ class AgentRuntime(
                     onBegin = {
                         speakingSince = SystemClock.elapsedRealtime()
                         mutableState.update { it.copy(voiced = true, answer = null) }
+                        // Listening can go on for a long time; the cache from the mic press may have gone cold.
+                        if (task?.isActive != true) warmUp()
                     },
                     onReady = { mutableState.update { it.copy(micLive = true) } },
                     onPartial = ::speechPartial,
@@ -943,8 +1006,7 @@ class AgentRuntime(
                 return@launch
             }
             clearSpeech()
-            val idleHandsFree = settings.settings.value.handsFree && task?.isActive != true
-            val again = voiceArmed && !voiceIn.languageUnavailable && (question != null || confirmation != null || idleHandsFree)
+            val again = voiceArmed && !voiceIn.languageUnavailable && wantsListening()
             if (!again) mutableState.update { it.copy(phase = if (it.phase == Phase.LISTENING) Phase.IDLE else it.phase, status = "") }
             if (voiceIn.languageUnavailable) {
                 voiceArmed = false
@@ -968,9 +1030,14 @@ class AgentRuntime(
             // While JetStream itself is talking the recognizer would hear it.
             speakingAloud.first { !it }
             val closed = listening?.isActive != true && duplex?.isActive != true
-            val wanted = question != null || confirmation != null || (task?.isActive != true && settings.settings.value.handsFree)
-            if (voiceArmed && live == null && closed && wanted) listen()
+            if (voiceArmed && live == null && closed && wantsListening()) listen()
         }
+    }
+
+    /** Whether [listen] should go on. JetStream's own task listens through [keepListening] instead, and one from a PC does not. */
+    private fun wantsListening(): Boolean {
+        val noOwnTask = task?.isActive != true || mutableState.value.remote
+        return question != null || confirmation != null || (noOwnTask && settings.settings.value.handsFree)
     }
 
     private fun describe(call: ToolCall): String = when (call.name) {
@@ -978,6 +1045,7 @@ class AgentRuntime(
         ToolCatalog.DOUBLE_TAP -> "Double-tapping"
         ToolCatalog.LONG_PRESS -> "Pressing and holding"
         ToolCatalog.SWIPE -> "Swiping"
+        ToolCatalog.SCROLL -> "Scrolling"
         ToolCatalog.DRAG -> "Dragging"
         ToolCatalog.PINCH -> "Pinching"
         ToolCatalog.MULTI_TOUCH -> "Multi-touch gesture"
@@ -1033,6 +1101,10 @@ class AgentRuntime(
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L
         const val ANSWER_CHARS = 160
+        const val BRIDGE_HOLD_MS = 15_000L
+        const val JOURNAL_BYTES = 64 * 1024L
+        const val JOURNAL_LINES = 200
+        const val STOPPED_ON_DEVICE = "The user pressed STOP on the device. Do not send more actions; ask them what they want."
         const val ANSWER_SHOWN_MS = 12_000L
         const val OFFER_SHOWN_MS = 10_000L
         const val EAR_SHUTS_AFTER_MS = 4_000L

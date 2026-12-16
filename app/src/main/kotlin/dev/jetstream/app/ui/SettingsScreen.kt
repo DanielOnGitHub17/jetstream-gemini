@@ -213,6 +213,11 @@ fun SettingsScreen(
                         "Slower. Haiku and Sonnet can skip it; Fable and Opus always think.",
                         settings.thinking,
                     ) { on -> onChange { it.copy(thinking = on) } }
+                    if (settings.provider == Provider.OPENAI) Toggle(
+                        "Priority replies",
+                        "Asks OpenAI for its priority tier. Replies come back noticeably sooner; OpenAI charges more per token for it.",
+                        settings.priorityTier,
+                    ) { on -> onChange { it.copy(priorityTier = on) } }
                     Toggle(
                         "Instant commands",
                         "\"Open Clock\", \"go home\", \"go back\" and switches such as dark theme, Wi-Fi and Bluetooth are done on the device straight away, with no model request.",
@@ -388,6 +393,15 @@ fun SettingsScreen(
                     if (hasKey) TextButton(onClick = { onSaveKey(null) }) { Text("Remove key") }
                 }
 
+                Card {
+                    Title("PC bridge")
+                    Toggle(
+                        "Let a PC on USB use this device",
+                        "For driving this device from an agent on your own computer, such as Claude Code with your own sign-in. It listens only inside the device, reached over the USB cable with adb, never over Wi-Fi. Blocked apps, password fields and confirmations apply as usual, and STOP stops it.",
+                        settings.pcBridge,
+                    ) { on -> onChange { it.copy(pcBridge = on) } }
+                    if (settings.pcBridge && settings.pcBridgeToken.isNotEmpty()) Labelled("Token for the PC", settings.pcBridgeToken)
+                }
                 Card {
                     Title("Diagnostics")
                     Hint("Runs a fixed script (open Settings, screenshot, swipe, pinch, back, home) through the real agent loop without calling the model. Results go to logcat under the tag JetStream.")

@@ -17,6 +17,7 @@ import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import dev.jetstream.core.tools.ToolCatalog
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -60,7 +61,7 @@ class OpenAiModelSessionTest {
         assertEquals("gpt-6.1-terra", body["model"].asText())
         assertEquals(false, body["store"].asBoolean())
         assertEquals("none", body["reasoning"]["effort"].asText())
-        assertEquals(26, body["tools"].size())
+        assertEquals(27, body["tools"].size())
         assertEquals("function", body["tools"][0]["type"].asText())
         val content = body["input"][0]["content"]
         assertEquals("input_text", content[0]["type"].asText())
@@ -102,5 +103,29 @@ class OpenAiModelSessionTest {
         session.send(UserTurn(parts = listOf(Part.Text("a"))))
         repeat(2) { server.takeRequest() }
         assertEquals(1, json.readTree(server.takeRequest().body.readUtf8())["input"].size())
+    }
+
+    @Test
+    fun `the priority tier is asked for only when it is switched on`() = runBlocking {
+        repeat(2) { server.enqueue(stream(textReply)) }
+        session().send(UserTurn(parts = listOf(Part.Text("hello"))))
+        session(config.copy(priorityTier = true)).send(UserTurn(parts = listOf(Part.Text("hello"))))
+
+        assertTrue(json.readTree(server.takeRequest().body.readUtf8()).path("service_tier").isMissingNode)
+        assertEquals("priority", json.readTree(server.takeRequest().body.readUtf8())["service_tier"].asText())
+    }
+
+    @Test
+    fun `a warm-up sends the same tools and instructions under the same cache key, once`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+        val url = server.url("/v1/responses").toString()
+        val warmed = config.copy(model = "gpt-warm-test")
+        repeat(2) { OpenAiModelSession.warm("test-key", warmed, OkHttpClient(), url) }
+
+        assertEquals(1, server.requestCount)
+        val body = json.readTree(server.takeRequest().body.readUtf8())
+        assertEquals(OpenAiModelSession.CACHE_KEY, body["prompt_cache_key"].asText())
+        assertEquals(ToolCatalog.all.size, body["tools"].size())
+        assertEquals(false, body["stream"].asBoolean())
     }
 }

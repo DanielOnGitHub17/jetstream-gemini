@@ -174,7 +174,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 185 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, deciding what was meant for JetStream while idle, during a task, and while a question or a delete waits, the voice check and its setup with a made-up speaker model, the direct commands, and the GPT-Live session against a mock server.
+**Unit tested** (`./gradlew test`, 273 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), learned shortcuts (what is saved, repeated, handed to the model and dropped), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, deciding what was meant for JetStream while idle, during a task, and while a question or a delete waits, the voice check and its setup with a made-up speaker model, the direct commands, and the GPT-Live session against a mock server.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -235,6 +235,10 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 - The release workflow, which only runs when a `v*` tag is pushed. No tag has been pushed.
 
 **Speed, measured** (December 2026, details in [docs/performance.md](docs/performance.md)): on the real Pixel Tablet with Claude, "turn on dark theme" took 6.1 s through the model and 2.0 s as an instant command, and "open Settings and search for bluetooth" took 8.3 s. Turning Do Not Disturb on and off took 41.8 s, because that screen's main button has no accessible label. On the emulator the four benchmark tasks went from 73.8 s to about 46 s. Spoken requests were not timed: nobody spoke to the device.
+
+## Driving it from your computer
+
+With **Settings > PC bridge** on and the device on USB, an agent you already run on your computer (Claude Code, Claude Desktop) can use the device through JetStream's tools and safety gate. JetStream brings no model for this. See [docs/pc-bridge.md](docs/pc-bridge.md).
 
 ## Limitations
 

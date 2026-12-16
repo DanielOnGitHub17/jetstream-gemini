@@ -1,6 +1,7 @@
 package dev.jetstream.core.tools
 
 import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.agent.ScrollDirection
 import dev.jetstream.core.device.IntentRequest
 import dev.jetstream.core.device.MediaKey
 import dev.jetstream.core.device.SettingsPage
@@ -35,6 +36,7 @@ sealed interface AgentAction {
     data class SetToggle(val label: String, val on: Boolean) : AgentAction
     data class OpenSettings(val page: SettingsPage) : AgentAction
     data class ScrollToText(val text: String, val down: Boolean) : AgentAction
+    data class Scroll(val direction: ScrollDirection, val within: String, val pages: Int) : AgentAction
     data class Finish(val message: String) : AgentAction
     data class SetTimer(val seconds: Int, val label: String) : AgentAction
     data class SetAlarm(val hour: Int, val minute: Int, val label: String) : AgentAction
