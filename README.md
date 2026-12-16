@@ -4,6 +4,14 @@
 
 JetStream is an open-source voice and screen agent for Android, powered by Claude. You say what you want ("turn on dark theme", "how much storage do I have left?"), and JetStream looks at the screen, taps, swipes, pinches and types until it is done, while you watch every touch. It runs on the device, uses your own Anthropic API key, and talks to Anthropic directly: there is no JetStream server.
 
+![JetStream opening Settings, scrolling, finding the search box, typing "dark" and going home on a Pixel Tablet emulator](docs/media/demo.gif)
+
+*The key-free scripted demo on a Pixel Tablet emulator. The touches, typing and screen reading are real; the steps in this clip are a fixed script, not Claude.*
+
+| Demo mode | Reading the results | Allow or Deny before a risky button |
+| --- | --- | --- |
+| ![The demo card in the JetStream app](docs/media/demo-start.png) | ![The pill reporting three entries that mention dark](docs/media/demo-search.png) | ![The pill asking to allow pressing Remove key](docs/media/confirm-gate.png) |
+
 > **Status: early.** Device control works on emulators; the live loop with Claude has not been run end to end yet. See [What has been tested](#what-has-been-tested) before you rely on anything here.
 
 ## 60-second quickstart
