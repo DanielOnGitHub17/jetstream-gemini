@@ -121,7 +121,35 @@ class AgentLoopTest {
         val next = session.received[1]
         assertEquals(listOf("a", "b", "c"), next.toolResults.map { it.toolUseId })
         assertEquals(listOf(false, true, true), next.toolResults.map { it.isError })
-        assertEquals("never mind", next.texts().first())
+        assertEquals(listOf(AgentLoop.STOPPED_NOTE, "never mind"), next.texts().take(2))
+    }
+
+    @Test
+    fun `a request after a stop is told that the stopped task is over, and one after a finished task is not`() = runTest {
+        val session = object : ModelSession {
+            val received = mutableListOf<UserTurn>()
+            var hang = false
+            val replies = ArrayDeque(listOf(tools(tap("a")), done("clock opened"), done("done again")))
+            override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
+                if (hang) awaitCancellation()
+                received += turn
+                return replies.removeFirst().also { hang = replies.size == 2 }
+            }
+        }
+        val loop = AgentLoop(device, session)
+        val job = async { loop.run("open settings, then display, then sound, then battery") }
+        runCurrent()
+        testScheduler.advanceUntilIdle()
+        job.cancelAndJoin()
+
+        session.hang = false
+        loop.run("open the clock")
+        val afterStop = session.received.last().texts()
+        assertEquals(AgentLoop.STOPPED_NOTE, afterStop.first())
+        assertTrue("open the clock" in afterStop)
+
+        loop.run("and again")
+        assertTrue(session.received.last().texts().none { it == AgentLoop.STOPPED_NOTE })
     }
 
     @Test
@@ -147,7 +175,7 @@ class AgentLoopTest {
         val next = session.received.last()
         assertEquals(listOf("a"), next.toolResults.map { it.toolUseId })
         assertFalse(next.toolResults.single().isError)
-        assertEquals("second", next.texts().first())
+        assertEquals(listOf(AgentLoop.STOPPED_NOTE, "second"), next.texts().take(2))
     }
 
     @Test

@@ -102,6 +102,9 @@ class AgentLoop(
     /** What was repeated without the model. Kept until a request that tells it so has been answered. */
     private val unheard = ArrayList<String>()
 
+    /** True when the run before this one was cancelled, which is how a stop reaches the loop. */
+    private var stopped = false
+
     /** The request whose shortcut was just saved or used, for as long as the next message may be a complaint about it. */
     private var justUsed: String? = null
     private val running = Mutex()
@@ -195,6 +198,9 @@ class AgentLoop(
             val afterUnfinished = unfinished
             unfinished = true
             return runOrRepeat(request, afterUnfinished).also { unfinished = it !is AgentOutcome.Completed }
+        } catch (e: CancellationException) {
+            stopped = true
+            throw e
         } finally {
             learner = null
             runJob = null
@@ -225,7 +231,8 @@ class AgentLoop(
                 if (afterUnfinished) l.rule("the run before it did not finish")
             }
         } else null
-        val told = unheard + request
+        val told = listOfNotNull(STOPPED_NOTE.takeIf { stopped }) + unheard + request
+        stopped = false
         usedTools = false
         val outcome = loop(UserTurn(owed.map(::withoutImages), told.map { Part.Text(it) } + observe()))
         if (outcome is AgentOutcome.Completed) learner?.let { learn(request, it, outcome.text) }
@@ -580,6 +587,10 @@ class AgentLoop(
         )
         private const val TYPED_PREFIX = "The user says: "
         const val SPOKEN_PREFIX = "The user said aloud while you were working: "
+
+        /** Without this a model picks its unfinished plan up again when the next request comes in. */
+        const val STOPPED_NOTE = "The user stopped the task before this one. Whatever was left of it and of its plan is cancelled: " +
+            "do not go on with it unless the user now asks for that. Do only what the user asks next."
         const val SKIPPED_FOR_SPEECH =
             "Not run: the user spoke before this action started. Read what they said, look at the screen, then decide again."
     }
