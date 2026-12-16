@@ -40,6 +40,7 @@ More debug hooks on the same receiver:
 
 - `--ez custom true` runs your own list of tool calls from `selftest-script.json` in the app's external files directory (`/sdcard/Android/data/dev.jetstream.app/files/`). The file is a JSON array such as `[{"name": "tap", "input": {"x": 500, "y": 72}}]`; coordinates are in screenshot pixels.
 - `--es say "open settings"` sends a request to the selected engine, as if you had typed it. With the Claude engine it needs a saved API key.
+- `--es forget "open settings"` drops the learned shortcut for that request. `--ez shortcuts false` next to `--es say` switches learned shortcuts off first.
 - `--ez demo true` runs the plan demo (`PlanDemoSession` in `agent-core`), whichever engine is selected. Add `--es scenario search` for the search demo (`DemoModelSession`), or `--ez voice false` to leave out the plan demo's own simulated interruption.
 - `--es speak "don't change that one"` plays a sentence through the speech path while a task is running, as if the microphone had heard it: speech began, a partial result, then the final text. `--ei speak_ms 3000` sets how long the "speaking" lasts. This is how to exercise holding, cancel-and-resend, skipping and the stop, wait and go on words on an emulator, which has no microphone.
 - `--ez dump true` logs the element list the agent would be given for the current screen.

@@ -27,6 +27,9 @@ list, the element dump) and puts dark theme and Do Not Disturb back:
 python scripts/benchmark.py --serial emulator-5554 --label "my run" --instant false --warm
 ```
 
+Add `--learned` to measure a first run against its repeat; see [Learned shortcuts](#learned-shortcuts).
+Without it the script switches learned shortcuts off, so that every run measures the model.
+
 `--model`, `--effort`, `--fast`, `--think`, `--long-edge` pick what is compared; `--instant false`
 sends every request to the model so the model path is what gets measured; `--warm` does what opening
 the microphone does a few seconds before a spoken request.
@@ -131,6 +134,96 @@ Tried and not adopted:
 - **Turning thinking off on Haiku.** Quicker per request (1.4 s against 1.7 s) but it then finished
   2 of 4, then 3 of 4 twice, by declaring tasks done early.
 
+## Learned shortcuts
+
+**Not measured on a device yet.** This section says how the feature works and how to measure it.
+
+Most of a slow task is round trips: JetStream sends a screenshot, waits for the model, acts, and
+sends the next one. A request you have made before does not need that conversation again. When a run
+works, JetStream saves the actions, and the next time you make the same request it repeats them on
+the device. In a unit test with a stand-in Settings app, a task that took ten model requests the first
+time took none the second time. That is a count of requests, not a time.
+
+### What a repeat checks
+
+Each saved step carries the screen that it was chosen for. JetStream looks before every step, and the
+first step that does not fit hands the task to the model, with a list of what was already done.
+
+| Step | What has to match |
+| --- | --- |
+| Open an app or a settings page, go home, open Quick Settings or notifications, start a timer, wait | Nothing. The step brings up its own starting point. |
+| `set_toggle`, `scroll_to_text` on a page that the earlier steps led to | The app, and for a switch the label it was found by. `set_toggle` reads the switch and leaves it alone when it is already right. |
+| The same two anywhere else, `tap_text`, `type_text`, back, recents, enter | The app, the display size, and every element in the window in use, with its state: checked, enabled, focused, "On", "Selected". |
+| A tap, double tap, long press or swipe by coordinates | All of the above, and the picture around the finger. |
+
+"Anywhere else" means at the start of a run, and after opening an app, which shows whatever was open in
+it last. Otherwise "mute Alice" could mute Bob, because his chat has a switch with the same label.
+
+Digits on screen are ignored, because clocks, percentages and counts move by themselves. They do count
+on the row being touched, and everywhere when the request itself has a number in it.
+
+The picture check exists because of Do Not Disturb. Its "Turn on now" button is not in the element
+list, so it is likely that the list looks the same whether Do Not Disturb is on or off. A repeated
+tap could then turn it off. JetStream therefore compares the 256x96 screenshot pixels around the tap,
+as 1536 brightness values. With the two labels rendered in a test, 38 values differ by more than the
+tolerance, at most 3 are allowed, and the same button captured twice differs in none. The real button
+has not been tried.
+
+After the last step the screen also has to be the one on which the first run ended. If it is not, the
+model looks and finishes.
+
+### Which runs are saved
+
+The model saying "done" is not enough, because Haiku said it too early in the runs below. A run is
+saved only when all of these hold:
+
+- It did something. A run that only used `open_app` or `open_settings` is not saved, because that is what stopping early looks like.
+- Every touch had an effect that JetStream can see: the element list changed, or the picture around the finger did. A touch without one may have flipped a switch whose state cannot be read.
+- No touch only moved a number. How often to press a plus button depends on where it started.
+- No action half worked, the model's checklist has nothing left open, and you did not add to the request while it ran.
+- You were not asked anything, no password field was on screen, and no protected app was in front.
+- Typed text and timer lengths come from your own words.
+- The request is a command that names its subject, such as "turn on Do Not Disturb". Questions, "the latest", "tomorrow", "turn it off" and "go ahead" are left to the model, because they mean something else each time.
+- The reply does not ask anything, does not say that something failed, and does not report a number that you did not say.
+
+A run whose touches only led from page to page is saved but marked, because the model may have found
+nothing to change. Its repeat ends with one model request to check the result. If the model then has to
+act, the shortcut is dropped.
+
+A shortcut belongs to the app that was in front when you asked, because the same words can mean
+something else in another app. With "Also ask before sending and paying" on, shortcuts learned while it
+was off are not used.
+
+These checks cannot prove that the run did what you meant. A shortcut is therefore dropped as soon as
+it stops fitting after it has started, when you stop it or talk over it, and when the next thing you
+say is a complaint such as "that didn't work" or "it's still off". If the very first screen does not
+fit, the shortcut is kept.
+
+### What is stored
+
+The request, the app it was made from, the actions (with typed text and tapped labels), digests of the
+screens, and for coordinate taps the small brightness patch. They stay in the app's private
+preferences, which are excluded from cloud backup and device transfer. Only the 30 most recent are
+kept. Turn the feature off or forget everything under **Settings > Model > Learned shortcuts**. If a repeat stops halfway,
+the steps already done are sent to the model provider, as any task is.
+
+### Measure it on the tablet
+
+Install a debug build that has an API key saved, then run from the repository root:
+
+```
+adb devices
+python3 scripts/benchmark.py --serial SERIAL --label "Pixel Tablet, learned shortcuts" --instant false --warm --learned --tasks dnd_on,dnd,search
+```
+
+Replace `SERIAL` with the tablet's serial number from the first command. `dnd_on` turns Do Not Disturb
+on and reads the result from Android. Each task runs twice: "first" with its shortcut forgotten, and
+"repeat". Add `--repeat 3` for three pairs of each. The last lines compare requests and seconds, and
+give the reason if a run was not saved or a repeat stopped. Check that every row says `ok`: `dnd` has to
+be caught with Do Not Disturb on, so a repeat that did nothing is not counted.
+
+To see why a repeat stopped, run `adb logcat -s JetStream | grep shortcut`.
+
 ## Models
 
 Model path only. "Verified" is how many of the four tasks the check outside the app confirmed.
@@ -218,6 +311,8 @@ Deepgram is the one to try first, as an optional provider behind its own key.
 
 - Do Not Disturb on Android 16 and later is still slow (see the tablet section). A direct route would need notification-policy access, which JetStream does not ask for.
 - The real tablet was measured once per task.
+- Learned shortcuts have not run on a device. A screen whose text changes by itself (a list of networks, a song title, a suggestion card) never matches, so requests that pass through one always go to the model. How often everyday requests do match is unknown.
+- Only requests in English are learned, because a request has to start with a known command word.
 - One or two runs per configuration. Model latency also varies by time of day.
 - The four tasks lean on system settings, which is where the direct tools help most. A task inside a
   third-party app still costs a round trip per screen.
