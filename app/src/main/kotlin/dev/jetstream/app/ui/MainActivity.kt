@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
                 val state by app.runtime.state.collectAsStateWithLifecycle()
                 val settings by app.settings.settings.collectAsStateWithLifecycle()
                 val hasKey by app.settings.hasApiKey.collectAsStateWithLifecycle()
+                val shortcutCount by app.shortcuts.count.collectAsStateWithLifecycle()
                 val service by JetStreamAccessibilityService.connected.collectAsStateWithLifecycle()
                 var micGranted by rememberSaveable { mutableStateOf(micGranted()) }
                 var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -51,8 +52,10 @@ class MainActivity : ComponentActivity() {
                     SettingsScreen(
                         settings = settings,
                         hasKey = hasKey,
+                        shortcutCount = shortcutCount,
                         onChange = app.settings::update,
                         onSaveKey = { app.settings.setApiKey(it) },
+                        onForgetShortcuts = app.shortcuts::clear,
                         onBack = { showSettings = false },
                         onSelfTest = { SelfTest.run(app.runtime) },
                     )

@@ -2,6 +2,7 @@ package dev.jetstream.app.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.AlarmClock
 import android.os.Bundle
@@ -17,6 +18,7 @@ import dev.jetstream.app.overlay.OverlayController
 import dev.jetstream.core.device.AppInfo
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.device.GlobalAction
+import dev.jetstream.core.device.PixelArea
 import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.SetTextResult
 import dev.jetstream.core.device.UiElement
@@ -142,6 +144,17 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
             getExternalFilesDir(null)?.let { File(it, "last-screenshot.jpg").writeBytes(shot.jpeg) }
         } catch (e: IOException) {
             Log.w(TAG, "could not save the debug screenshot", e)
+        }
+    }
+
+    override suspend fun pixels(shot: Screenshot, area: PixelArea): IntArray? = withContext(Dispatchers.Default) {
+        val bitmap = BitmapFactory.decodeByteArray(shot.jpeg, 0, shot.jpeg.size) ?: return@withContext null
+        try {
+            IntArray(area.width * area.height).also {
+                bitmap.getPixels(it, 0, area.width, area.left, area.top, area.width, area.height)
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 

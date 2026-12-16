@@ -52,8 +52,10 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: AppSettings,
     hasKey: Boolean,
+    shortcutCount: Int,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onSaveKey: (String?) -> Unit,
+    onForgetShortcuts: () -> Unit,
     onBack: () -> Unit,
     onSelfTest: () -> Unit,
 ) {
@@ -176,6 +178,14 @@ fun SettingsScreen(
                         "\"Open Clock\", \"go home\", \"go back\" and switches such as dark theme, Wi-Fi and Bluetooth are done on the device straight away, with no model request.",
                         settings.instantCommands,
                     ) { on -> onChange { it.copy(instantCommands = on) } }
+                    Toggle(
+                        "Learned shortcuts",
+                        "When a request works, JetStream remembers the steps and repeats them the next time you ask for exactly the same thing, with no model request. If the screen is different, the model takes over. The steps, including text you asked it to type, are kept on this device only.",
+                        settings.learnedShortcuts,
+                    ) { on -> onChange { it.copy(learnedShortcuts = on) } }
+                    if (shortcutCount > 0) TextButton(onClick = onForgetShortcuts) {
+                        Text(if (shortcutCount == 1) "Forget 1 shortcut" else "Forget $shortcutCount shortcuts")
+                    }
                     if (settings.provider == Provider.ANTHROPIC) Toggle(
                         "Fast mode",
                         "Quicker output at a higher price, on ${AgentConfig.FAST_MODE_MODELS.joinToString(" and ")} only.",
