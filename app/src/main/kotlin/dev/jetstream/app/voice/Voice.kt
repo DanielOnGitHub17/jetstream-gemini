@@ -40,6 +40,9 @@ class VoiceInput(
     /** Words the recognizer should expect: app names, names on screen, the wake phrase. Recognizers are free to ignore them. */
     private val hints: () -> List<String> = { emptyList() },
     private val settleMs: () -> Long = { 0 },
+    /** A recognizer in the cloud the user has chosen, or null. When it fails, the device's own takes over. */
+    private val cloud: () -> OpenAiEars? = { null },
+    private val onCloudFailed: () -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -47,7 +50,10 @@ class VoiceInput(
     var lastHeard: Recognized? = null
         private set
 
-    val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) || onDevice
+    val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) || onDevice || cloud()?.usable == true
+
+    /** Whether the next phrase goes to the cloud recognizer. */
+    val usingCloud: Boolean get() = cloud()?.usable == true
 
     private val onDevice: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && preferOnDevice() && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
@@ -71,6 +77,17 @@ class VoiceInput(
     suspend fun listen(onBegin: () -> Unit = {}, onReady: () -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
         languageUnavailable = false
         if (!available) return@withContext null
+        cloud()?.takeIf { it.usable }?.let { ears ->
+            val heard = ears.listen(onBegin, onReady, onPartial)
+            missedSpeech = heard.missedSpeech
+            troubled = false
+            if (!heard.failed) {
+                heard.text?.let { lastHeard = Recognized(it, listOf(it), null) }
+                return@withContext heard.text
+            }
+            onCloudFailed()
+            return@withContext null
+        }
         val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDevice && !onDeviceUnusable
         val (heard, error) = listenOnce(useOnDevice, onBegin, onPartial, onReady = onReady)
         troubled = heard == null && error !in QUIET_ERRORS
@@ -98,7 +115,7 @@ class VoiceInput(
      * when that is refused, this is a single utterance.
      */
     suspend fun listenContinuously(onBegin: () -> Unit, onPartial: (String) -> Unit, onFinal: (String) -> Unit) {
-        val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable
+        val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable && !usingCloud
         if (!segmented) {
             listen(onBegin, onPartial = onPartial)?.let(onFinal)
             return

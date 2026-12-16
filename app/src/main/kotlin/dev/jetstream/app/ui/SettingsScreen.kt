@@ -274,6 +274,14 @@ fun SettingsScreen(
                         "Turn off if JetStream shows it is listening but never hears you: speech then goes to the device's default recognizer, which may send audio to its maker.",
                         settings.onDeviceSpeech,
                     ) { on -> onChange { it.copy(onDeviceSpeech = on) } }
+                    Toggle(
+                        "Speech recognition by OpenAI",
+                        "While listening is on, speech the microphone picks up is sent to OpenAI and billed to your key, about half a cent a minute of speech. " +
+                            "Silence is not sent: the device decides when someone is speaking. A sentence is kept whole through short pauses. " +
+                            "The names of your apps and the short names on screen go with it as words to expect. Needs an OpenAI key saved. " +
+                            "Off, or when OpenAI does not answer, this device's recognizer is used.",
+                        settings.openAiSpeech,
+                    ) { on -> onChange { it.copy(openAiSpeech = on) } }
                     SpeechLanguage(settings.speechLanguage, speechLanguages, onDownloadLanguage) { tag -> onChange { it.copy(speechLanguage = tag) } }
                     Toggle(
                         "Work out misheard words",
