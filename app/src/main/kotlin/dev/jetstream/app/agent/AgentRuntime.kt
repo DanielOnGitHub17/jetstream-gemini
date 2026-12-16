@@ -12,6 +12,7 @@ import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SettingsStore
 import dev.jetstream.app.settings.VoiceEngine
 import dev.jetstream.app.voice.LiveVoice
+import dev.jetstream.app.voice.VoiceIdentity
 import dev.jetstream.app.voice.VoiceInput
 import dev.jetstream.app.voice.VoiceOutput
 import dev.jetstream.core.agent.AgentEvent
@@ -43,6 +44,7 @@ import dev.jetstream.core.safety.RiskyTarget
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.voice.ListeningWatch
+import dev.jetstream.core.voice.VoiceMatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +53,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -115,7 +120,12 @@ data class RuntimeState(
  * Glue between the UI, voice, the accessibility service and the core agent loop. Everything here
  * runs on the main thread; the core does its own dispatching for network and device work.
  */
-class AgentRuntime(private val context: Context, private val settings: SettingsStore, private val shortcuts: Shortcuts) {
+class AgentRuntime(
+    private val context: Context,
+    private val settings: SettingsStore,
+    private val shortcuts: Shortcuts,
+    private val voice: VoiceIdentity,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val voiceIn = VoiceInput(context, { settings.settings.value.onDeviceSpeech }) { settings.settings.value.speechSettleMs.toLong() }
     private val speaker = lazy { VoiceOutput(context) }
@@ -159,6 +169,9 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
 
     /** The status that the words being spoken replaced, and what replaced it. */
     private var speechStatus: Pair<String, String>? = null
+
+    /** When the sentence being spoken began, or the last one ended if the recognizer does not say. */
+    private var speakingSince = 0L
     private var live: LiveVoice? = null
 
     init {
@@ -166,6 +179,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             state.collect { s ->
                 JetStreamAccessibilityService.connected.value?.overlay
                     ?.render(s.pillText, s.busy, s.phase == Phase.LISTENING || s.hearing, s.confirming != null, if (s.showText) s.plan else emptyList(), s.offer)
+            }
+        }
+        scope.launch {
+            state.map { it.phase == Phase.LISTENING || it.hearing || it.micLive }.distinctUntilChanged().collectLatest { listening ->
+                // Between two sessions the recognizer is shut for a moment; that is not the end of listening.
+                if (!listening) delay(EAR_SHUTS_AFTER_MS)
+                // GPT-Live makes its own recording.
+                if (listening && live == null) voice.open() else voice.close()
             }
         }
         scope.launch { settings.settings.collect { current -> mutableState.update { it.copy(showText = current.showText) } } }
@@ -314,6 +335,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
 
     /** The recognizer heard the start of speech. Real recognition and the debug hook both come through here. */
     fun speechBegan() {
+        speakingSince = SystemClock.elapsedRealtime()
         if (task?.isActive != true) return
         running?.userSpeaking(true)
         showSpeech("Listening…")
@@ -325,8 +347,11 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         if (text.isNotBlank() && settings.settings.value.showText) showSpeech(text)
     }
 
-    /** A finished utterance, or null when the recognizer gave up without one. [vouched] when GPT-Live took it for a request. */
-    fun speechFinal(text: String?, vouched: Boolean = false) {
+    /**
+     * A finished utterance, or null when the recognizer gave up without one. [vouched] when GPT-Live took it for a request.
+     * [match] stands in for the voice check when the words did not come through the microphone.
+     */
+    fun speechFinal(text: String?, vouched: Boolean = false, match: VoiceMatch? = null) {
         val said = text?.trim().orEmpty()
         val agent = running
         if (said.isEmpty()) {
@@ -334,9 +359,13 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             clearSpeech()
             return
         }
+        val since = speakingSince
+        speakingSince = SystemClock.elapsedRealtime()
+        if (agent == null && match == null && voice.readAloudSince(since)) return
+        val whose = if (match != null) suspend { match } else voice.since(since)
         scope.launch {
             try {
-                hear(Utterance(said, vouched))
+                hear(Utterance(said, vouched, whose))
             } finally {
                 // Last, because releasing the hold can run the loop on the spot, and it must find what was said waiting.
                 agent?.userSpeaking(false)
@@ -433,14 +462,14 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
     }
 
     /** Plays an utterance through the same path as the recognizer: speech starts, a partial, then the final text. */
-    fun simulateSpeech(text: String, speakingMs: Long = 600) {
+    fun simulateSpeech(text: String, speakingMs: Long = 600, match: VoiceMatch = VoiceMatch.UNKNOWN) {
         scope.launch {
             Log.i(TAG, "simulated speech: \"$text\" over $speakingMs ms")
             speechBegan()
             delay(speakingMs / 2)
             speechPartial(text.substringBeforeLast(' '))
             delay(speakingMs / 2)
-            speechFinal(text)
+            speechFinal(text, match = match)
         }
     }
 
@@ -867,7 +896,10 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
             val began = SystemClock.elapsedRealtime()
             val heard = try {
                 voiceIn.listen(
-                    onBegin = { mutableState.update { it.copy(voiced = true, answer = null) } },
+                    onBegin = {
+                        speakingSince = SystemClock.elapsedRealtime()
+                        mutableState.update { it.copy(voiced = true, answer = null) }
+                    },
                     onReady = { mutableState.update { it.copy(micLive = true) } },
                     onPartial = ::speechPartial,
                 )
@@ -977,6 +1009,7 @@ class AgentRuntime(private val context: Context, private val settings: SettingsS
         const val ANSWER_CHARS = 160
         const val ANSWER_SHOWN_MS = 12_000L
         const val OFFER_SHOWN_MS = 10_000L
+        const val EAR_SHUTS_AFTER_MS = 4_000L
         const val REFUSED_WITHIN_MS = 300L
         const val ACKNOWLEDGEMENT = "On it."
         const val DEMO_VOICE_DELAY_MS = 400L

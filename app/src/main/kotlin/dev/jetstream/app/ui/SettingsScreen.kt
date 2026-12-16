@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SpeedProfile
+import dev.jetstream.app.voice.VoiceIdentity
 import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
@@ -58,6 +59,7 @@ fun SettingsScreen(
     onForgetShortcuts: () -> Unit,
     onBack: () -> Unit,
     onSelfTest: () -> Unit,
+    voice: VoiceIdentity,
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -325,6 +327,8 @@ fun SettingsScreen(
                     ) { on -> onChange { it.copy(keepListening = on) } }
                 }
 
+                VoiceCard(voice)
+
                 Card {
                     Title("Blocked apps")
                     Hint("JetStream never looks at or acts inside apps whose package name matches one of these patterns. One per line; * matches anything.")
@@ -395,13 +399,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun Title(text: String) {
+internal fun Title(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
 }

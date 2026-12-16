@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                         onForgetShortcuts = app.shortcuts::clear,
                         onBack = { showSettings = false },
                         onSelfTest = { SelfTest.run(app.runtime) },
+                        voice = app.voice,
                     )
                 } else {
                     HomeScreen(
