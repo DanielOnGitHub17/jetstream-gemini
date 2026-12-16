@@ -156,9 +156,86 @@ The three profiles in Settings follow from this:
 - **Balanced** (default): Fable 5.2.
 - **Economy**: Haiku 5.5 with thinking on. About a twentieth of the price.
 
-Sonnet and Opus can still be picked by hand. Models from other providers (GPT, Gemini, a
-decision-only model for picking elements) were not measured in this round: the OpenRouter account
-had no credit. The provider seam is unchanged, so the same script can compare them once it does.
+Sonnet and Opus can still be picked by hand.
+
+### GPT-6.1 Terra and GPT-6 Luna against Fable
+
+Same four tasks, same tools, same emulator, three runs each, model path only (no instant commands),
+before the direct commands below existed. OpenAI was reached directly with an OpenAI key.
+
+| | Time per set of 4 | Requests per set | Verified | Cost per set |
+| --- | --- | --- | --- | --- |
+| Fable 5.2, low effort | 51.6 s | 11.7 | 12 of 12 | $0.36 |
+| GPT-6.1 Terra, reasoning low | 60.2 s | 21.3 | 12 of 12 | $0.05 |
+| GPT-6.1 Terra, reasoning none | 70.0 s | 21.0 | 12 of 12 | $0.05 |
+| GPT-6 Luna, reasoning none | 108.0 s | 38.3 | 11 of 12 | $0.02 |
+
+- **Fable is faster in total, by about 15%,** though Terra is faster per request (1.4 s against
+  2.1 s for the full reply). Terra takes one action per reply and ends the task in a reply of its
+  own, so it needs about twice the round trips. Telling it to issue its calls together, with
+  `parallel_tool_calls` set, changed nothing in two trial tasks, so that change was not kept.
+- **Reliability was level** between Fable and Terra on these tasks: both 12 of 12. Twelve tasks is
+  a small sample. Luna ran out of steps once on Do Not Disturb and wandered more in general.
+- **Terra costs about a seventh** of Fable.
+- Terra with reasoning off was slower than with reasoning low. No cause found; possibly noise.
+
+Fable stays the default. Terra is a sound choice when cost matters.
+
+## Direct commands
+
+Some things need no screen at all. `set_system` (Do Not Disturb, flashlight, brightness, three
+volumes), `media_key`, `start_intent` and `set_clipboard` call Android directly and return the
+state the device reports afterwards. Do Not Disturb needs notification-policy access and brightness
+needs "modify system settings"; both are requested once under Settings > Direct controls, and
+without them the tool says so and the model uses the screen as before.
+
+Emulator, three runs each, model path:
+
+| | Before | With direct commands |
+| --- | --- | --- |
+| Do Not Disturb on, then off (Fable) | 29.1 s, 8 requests (middle run) | 3.4 s, 1 request |
+| Do Not Disturb on, then off (Terra, reasoning low) | 31.9 s, 11 requests | 5.8 s |
+| Four tasks, Fable | 51.6 s, $0.36 | 32.2 s, $0.20 |
+| Four tasks, Terra | 60.2 s | about 38 s (timer run once; the run was cut short) |
+| "Turn on Do Not Disturb" as an instant command | 2.0 s class (settings page) | 12 ms, no model request |
+
+One request also covered "turn on Do Not Disturb, set the brightness to 30 percent and the media
+volume to half": three `set_system` calls and `finish`, 3.9 s. All 12 Fable runs were verified from
+outside the app. The other three tasks did not change: they are not things Android lets an app do
+directly. On the Pixel Tablet the direct route has not been timed, because Do Not Disturb access
+has to be granted by the owner on the device first; the 41.8 s figure above is still the tablet's.
+
+## Sorting speech heard mid-task
+
+With the microphone open during a task, every sentence used to be sent to the main model, and any
+of them cancelled the request in flight. Now a small model labels each sentence first: ignore,
+stop, pause, resume, question, correction, new goal or unsure. Only a correction or stop
+interrupts. Unsure and new goals are passed on without interrupting. A slow or failed call counts
+as unsure, so nothing is dropped by a timeout.
+
+70 labelled sentences over four task contexts (`scripts/triage_set.json`, run with
+`scripts/triage_eval.py`); two are settled by local rules before any model is asked. Latency is
+from a desktop script that opens a new connection per call, so the app should do a little better.
+
+| Judge | Right | Commands dropped | False interruptions | Median | p90 | Cost per 1,000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Haiku 5.5 | 67 of 70 (96%) | 1 | 0 | 815 ms | 1022 ms | $0.07 |
+| GPT-6 Luna, reasoning none | 67 of 70 (96%) | 1 | 0 | 615 ms | 1136 ms | $0.05 |
+| Jev 1.13 through OpenRouter, raw | 65 of 70 (93%) | 4 | 0 | 157 ms | | $0.03 |
+| Jev 1.13, answers under 0.9 confidence treated as unsure | 64 of 70 (91%) | 0 | 0 | 158 ms | 265 ms | $0.03 |
+
+Jev is four to five times quicker and, with the confidence floor, never dropped a command: its
+misses become "unsure", which costs nothing but a forwarded sentence. It cannot answer a question,
+so those are passed on. The default is the small model of whichever provider's key is saved; Jev is
+a setting for people with an OpenRouter key. A Cerebras-hosted model was not measured: there is no
+Cerebras key, and through OpenRouter the round trip is dominated by the network, not the model, as
+Jev's 157 ms shows. Probably not worth a key of its own for this step.
+
+On the emulator, with sentences injected into the speech path during a three-goal task: "mm hmm
+yeah" was ignored (936 ms), "she said she is coming on Friday" was ignored (703 ms), and "actually
+leave bluetooth alone" was labelled a correction (921 ms) and the Bluetooth switch, queued in the
+same batch, was not run. The task finished with the other two goals done. A real room with real
+voices has not been tried.
 
 ## Voice
 
@@ -188,6 +265,62 @@ That 3.3 s was one model request on a long conversation (1.8 s to first byte, 2.
 reply) plus reading a 200-element screen. On that sample the recognizer was not the slow part; the
 wait for the model was. One sample is not a distribution.
 
+### GPT-Live: audio straight into the model
+
+An optional voice engine (Settings > Voice engine). The microphone is streamed to OpenAI's
+`gpt-live-1.1` over a WebSocket as 24 kHz PCM; the model answers in speech, decides what is a
+request, and hands it to the agent ("client delegation"). The agent's result goes back as a note
+the model speaks. The delegation event carries no text, so the request is read from the input
+transcript a moment after it.
+
+What was verified, all with speech synthesized to a file (nobody spoke, nothing was played aloud):
+
+- Against the real service from a desktop probe (`./gradlew :agent-core:liveProbe`): a 1.9 s
+  "Turn on dark theme" was handed over 0.1 s after the last audio was sent, and the transcript read
+  "Turn on dark theme". The model said "On it", then "Done" after the result was sent. A 5.7 s clip
+  of side talk ("Mm hmm. Yeah, she said she is coming on Friday with the kids") produced no
+  delegation and no speech.
+- On the emulator, inside the app: session opened in about 1 s, the same recording was fed in place
+  of the microphone, the request reached the agent 2.5 s after the feed began (the clip is 1.9 s),
+  and dark theme was on 9 s later (three requests to the agent's model).
+- A mock-server unit test covers the wire format.
+
+Not verified: a person speaking; the microphone and speaker of a real device together (the emulator
+has no audio, and it reported neither echo canceller nor noise suppressor available); whether the
+model hears its own voice through the speaker; long sessions; a question-and-answer turn. There is
+no barge-in: the WebSocket sends no event when the user talks over the model, so queued speech
+plays out. Price: $0.05 per minute while the session is open.
+
+### GPT-Live, Gemini Live and a continuous screen feed
+
+From each provider's documentation on 16 December 2026.
+
+| | GPT-Live (`gpt-live-1.1`) | Gemini Live (`gemini-4-live`) |
+| --- | --- | --- |
+| Price | $0.05 per minute active; $0.02 standby (WebRTC only) | $0.005 per minute audio in, $0.018 out: about $0.023 per minute; free tier exists, and its data is used to improve Google's products |
+| Transport | WebRTC (recommended) or WebSocket | WebSocket |
+| Audio | PCM 24 kHz both ways on WebSocket | PCM 16 kHz in, 24 kHz out |
+| Handing work to the app | Delegation event with no text; the app reads the transcript | Function calls with arguments; non-blocking calls on the default thinking mode |
+| Talking over it | No event on WebSocket; the client must drop queued audio itself | Documented: the user can interrupt at any time |
+| Ignoring talk not meant for it | By instruction (worked in one test) | "Proactive audio", always on for this model |
+| Noise handling | Only a threshold for how much speech wakes it | Voice-activity settings; nothing general on noise |
+| Screen or camera input | No: audio and text only | Yes: JPEG frames at up to 1 per second, $0.002 per minute |
+| Session length | A limit exists, value not stated | 15 minutes audio-only, 2 minutes with video, longer with context compression |
+| Android | No SDK; WebSocket works from plain Kotlin, as built here | No SDK on the pages read (a Firebase SDK is linked, not checked) |
+| Published latency | None | None |
+
+Neither publishes a time-to-first-audio figure.
+
+**A continuous screen feed** (MediaProjection frames into a realtime model) is only possible with
+Gemini Live today, at one frame per second. That is slower than the current loop needs: JetStream
+already reads the screen in about 0.3 s whenever it wants and gets exact element positions from the
+accessibility tree, which a video frame does not carry. A feed would help a model *watch* (notice a
+dialog appearing, follow a video) but not act faster, and MediaProjection adds a system consent
+prompt and a persistent recording indicator. It also caps a session at 2 minutes without
+compression. Recommendation: do not build it next. If a second voice engine is wanted, Gemini Live
+is worth a try for half the price, real interruption handling and function calls that carry the
+request; keep the screenshot and element-list loop for acting.
+
 ### Would a streaming speech service help?
 
 Facts below are from each provider's documentation and pricing pages on 16 December 2026.
@@ -216,7 +349,9 @@ Deepgram is the one to try first, as an optional provider behind its own key.
 
 ## Known gaps
 
-- Do Not Disturb on Android 16 and later is still slow (see the tablet section). A direct route would need notification-policy access, which JetStream does not ask for.
+- Do Not Disturb on the tablet is still the slow figure until Do Not Disturb access is granted there (Settings > Direct controls); the direct route has only been timed on the emulator.
+- `start_intent`, `media_key`, `set_clipboard`, the flashlight and the ring and alarm volumes are unit-tested but were not exercised on a device.
+- GPT-Live and speech sorting have only heard synthesized or injected speech.
 - The real tablet was measured once per task.
 - One or two runs per configuration. Model latency also varies by time of day.
 - The four tasks lean on system settings, which is where the direct tools help most. A task inside a

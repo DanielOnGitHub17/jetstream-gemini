@@ -47,6 +47,14 @@ After you tap the mic, the microphone stays open for the length of the task ("Ke
 
 JetStream does not listen while it is speaking, so it does not hear itself. There is no wake word.
 
+By default a small, quick model sorts each sentence heard mid-task first ("Tell side talk from instructions" in Settings): murmurs and talk with someone else are dropped, only a correction or "stop" interrupts the request in flight, a simple question about progress is answered on the spot, and anything it is unsure about is passed on to the main model, never dropped. A spoken request is acknowledged with "On it" straight away.
+
+**What you see.** By default the pill and the app show what JetStream is doing, not a transcript: no text of what it heard, no reply text, no checklist. Questions it asks you, the confirmation before a delete, and errors are always shown as well as spoken. "Show text" in Settings brings the transcript, replies and checklist back.
+
+**Direct controls.** Do Not Disturb and brightness can be set instantly once you allow them under Settings > Direct controls (two standard Android permission screens: Do Not Disturb access, and "modify system settings"). Without them JetStream does the same things on screen, more slowly. Volume, flashlight, media keys and the clipboard need no permission.
+
+**GPT-Live voice engine (optional, experimental).** Settings > Voice engine > GPT-Live replaces the device's recognizer and voice with OpenAI's `gpt-live-1.1`: your voice goes into a speech model as audio, it answers in speech, decides what is a request and hands that to the agent, and speaks the result. It needs an OpenAI key and sends all microphone audio to OpenAI while the session is open. It has been tested with recorded speech only, never with a person talking to a device; see [docs/performance.md](docs/performance.md).
+
 ### No API key yet? Watch the scripted demos
 
 Under step 3, tap **No key yet? Watch a scripted demo instead** (or pick the Demo engine in Settings).
@@ -79,11 +87,11 @@ flowchart LR
 One turn of the loop:
 
 1. Your request goes to Claude with a screenshot and a list of on-screen elements (role, text, centre point).
-2. Claude answers with tool calls, usually several in one reply. There are 22. Nine act by name instead of by coordinates and check their own result: `open_app`, `open_settings` (jump to a settings page), `set_toggle` (put a switch in a state by its label, touching it only if needed), `tap_text`, `scroll_to_text`, `set_timer`, `set_alarm`, `open_url` and `finish`, which ends the task in the same reply when everything before it confirmed itself. The rest are `tap`, `double_tap`, `long_press`, `swipe`, `drag`, `pinch`, `multi_touch`, `type_text`, `press_key`, `wait`, `screenshot`, `ask_user` and `update_plan`. Inputs are validated on the device.
+2. Claude answers with tool calls, usually several in one reply. There are 26. Four are direct commands that touch no screen at all and report the state the device is left in: `set_system` (Do Not Disturb, flashlight, brightness, media, ring and alarm volume), `media_key`, `start_intent` (directions, a web search, sharing text, a new calendar event) and `set_clipboard`. Nine more act by name instead of by coordinates and check their own result: `open_app`, `open_settings` (jump to a settings page), `set_toggle` (put a switch in a state by its label, touching it only if needed), `tap_text`, `scroll_to_text`, `set_timer`, `set_alarm`, `open_url` and `finish`, which ends the task in the same reply when everything before it confirmed itself. The rest are `tap`, `double_tap`, `long_press`, `swipe`, `drag`, `pinch`, `multi_touch`, `type_text`, `press_key`, `wait`, `screenshot`, `ask_user` and `update_plan`. Inputs are validated on the device.
 3. Each call passes the safety gate, then becomes a real gesture through Android's accessibility API. Coordinates are in screenshot pixels and are scaled to the display.
 4. JetStream waits for the screen to stop changing, sends back the results with **one** fresh screenshot and element list, and the loop repeats until Claude finishes, you press STOP, or the step cap (40 by default) is reached. If an action in a reply fails, the ones after it are not run.
 
-A few requests never reach the model at all: "open Clock", "go home", "go back", and turning dark theme, Wi-Fi, Bluetooth, airplane mode, location or battery saver on or off are carried out on the device at once ("Instant commands" in Settings). If the device does not have what such a command expects, the request goes to Claude as usual.
+A few requests never reach the model at all: "open Clock", "go home", "go back", turning Do Not Disturb or the flashlight on or off, and turning dark theme, Wi-Fi, Bluetooth, airplane mode, location or battery saver on or off are carried out on the device at once ("Instant commands" in Settings). If the device does not have what such a command expects, the request goes to Claude as usual.
 
 Every task ends with a line saying where its time went (model, reading the screen, acting, waiting for the screen), and `adb logcat -s JetStream` has the same per step with token counts. [docs/performance.md](docs/performance.md) has the measurements, the benchmark script and what each change bought.
 
@@ -115,7 +123,7 @@ JetStream is not a sandbox. It acts with the same reach you give any accessibili
 
 ## Providers
 
-JetStream talks to Claude through one of two services. You choose in the setup checklist or under Settings > Provider, and each has its own saved key, so a key is never sent to the other service.
+JetStream talks to a model through one of three services. You choose in the setup checklist or under Settings > Provider, and each has its own saved key, so a key is never sent to another service. Claude through Anthropic is the default; OpenAI's GPT models are the third option, described below the table.
 
 | | Anthropic (default) | OpenRouter |
 | --- | --- | --- |
@@ -125,11 +133,13 @@ JetStream talks to Claude through one of two services. You choose in the setup c
 | Cost line after a task | an estimate from list prices | the amount OpenRouter reports |
 | Not available | | fast mode and automatic refusal fallbacks |
 
+**OpenAI, directly.** Requests go to `api.openai.com` (the Responses API) with an `sk-…` key from [platform.openai.com](https://platform.openai.com/). Models: `gpt-6.1-terra` (default) and `gpt-6-luna`. Same tools, same safety rules. On the four benchmark tasks Terra got every one right at about a seventh of Fable's cost and was about 15% slower in total, because it takes one action per reply; Luna is cheaper again and missed one task in twelve. Numbers are in [docs/performance.md](docs/performance.md). Fast mode and refusal fallbacks are Anthropic-only.
+
 OpenRouter serves Anthropic's own message format, so the same client is used for both. Only Claude models have been tried. OpenRouter refuses a request unless your balance could cover its largest possible reply, so JetStream caps replies at 4,096 tokens there; a long answer at high effort can be cut short.
 
 ## What leaves the device
 
-While a task is running, and only then, JetStream sends to the provider you chose (`api.anthropic.com` by default, `openrouter.ai` if you selected OpenRouter) over HTTPS:
+While a task is running, and only then, JetStream sends to the provider you chose (`api.anthropic.com` by default, `openrouter.ai` or `api.openai.com` if you selected one of those) over HTTPS:
 
 - what you said or typed, and the conversation so far;
 - screenshots (JPEG, downscaled; 1344 px on the long edge by default);
@@ -137,7 +147,12 @@ While a task is running, and only then, JetStream sends to the provider you chos
 
 Each API key goes only to its own provider. With OpenRouter, both OpenRouter and the model host it picks receive all of the above. Nothing is captured from blocked apps, and JetStream does not type into password fields. There is no JetStream backend, no analytics and no crash reporting.
 
-Speech recognition and text-to-speech use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control.
+Two optional features send a little more:
+
+- **Telling side talk from instructions** (on by default while the microphone stays open during a task). Each sentence heard mid-task is sent, with the request and the current plan but no screenshot, to a small model: Claude Haiku with an Anthropic key, GPT-6 Luna with an OpenAI key, or Jev through OpenRouter if you pick it and have an OpenRouter key saved. Turn it off under Settings > Voice and every sentence goes to the main model instead.
+- **The GPT-Live voice engine** (off by default; Settings > Voice engine). While a GPT-Live session is open, **everything the microphone hears is streamed to OpenAI**, not only requests, and OpenAI bills the minutes to your OpenAI key. The screen is still sent only to the provider you chose for the agent. Tap the mic again or press STOP to end the session.
+
+Speech recognition and text-to-speech otherwise use whatever engines your device provides. Depending on the device, the recogniser may send audio to its own vendor (for example Google); that is outside JetStream's control.
 
 You pay the provider for your own API usage, and their terms (and, with OpenRouter, the model host's) govern what they do with the data.
 
@@ -145,7 +160,7 @@ You pay the provider for your own API usage, and their terms (and, with OpenRout
 
 Being exact about this matters more than sounding finished.
 
-**Unit tested** (`./gradlew test`, 123 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, and the Claude client.
+**Unit tested** (`./gradlew test`, 137 tests in `agent-core`): tool schemas and input validation, coordinate scaling, gesture building, the blocked-app and password rules, the confirmation gate, the agent loop (step cap, cancel, redirect, history), the plan tool, talking mid-task (hold while speaking, cancel and resend, skipping the rest of a batch, stop, wait and go on, a correction that skips one plan item, talk that is ignored), both scripted demos, usage and cost arithmetic, the Claude and OpenAI clients, sorting of speech heard mid-task, the direct commands, and the GPT-Live session against a mock server.
 
 The Claude client is tested against **a local replay of the streaming format, not against Anthropic**: a three-step task end to end through the real SDK, plus thinking blocks, split tool-call JSON, pings, an error event mid-stream, a dropped connection, 401, 429, a refusal and a cut-off reply. That proves parsing and control flow. It does not prove the live API accepts the request.
 
@@ -212,6 +227,7 @@ Logs and screenshots from those runs are in [docs/verification](docs/verificatio
 - The agent hides its pill while taking a screenshot, so the pill flickers during a task. The accessibility screenshot API cannot leave one window out, so there is no clean fix yet.
 - The confirmation gate matches English button labels only, and only taps and submits. See [Safety model](#safety-model).
 - A two-finger pinch that starts inside a wide list row can be delivered by Android as a tap on that row. Pinch on content that zooms, not on lists.
+- The GPT-Live voice engine has not been tried with a person speaking, or on a real device's speaker and microphone together; whether Android's echo canceller keeps it from hearing itself is unknown. It has no barge-in: the service sends no signal when you talk over it.
 - Voice depends on the device's speech recogniser. There is no wake word, so with the microphone open during a task everything in earshot is sent to Claude as something you said, and it is left to Claude to ignore what was not meant for it. JetStream stops listening while it speaks, so you cannot talk over it. "stop", "wait" and "go on" are English only.
 - A request is acted on once the heard words have stayed unchanged for 0.7 seconds ("Act after a pause of" in Settings), without waiting for the recogniser to decide you have stopped. Pause longer than that mid-sentence and it starts with what it has; raise the setting if that happens to you. A sentence said mid-task still waits for the recogniser, and the task holds for at most four seconds meanwhile.
 - The instant commands and the label-based tools match English wording and the labels stock Android uses. Where a device words things differently they fall back to the slower general route.
