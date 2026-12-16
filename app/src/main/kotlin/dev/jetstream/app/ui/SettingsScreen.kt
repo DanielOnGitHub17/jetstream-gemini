@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.jetstream.app.voice.Languages
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SpeedProfile
@@ -60,6 +61,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSelfTest: () -> Unit,
     voice: VoiceIdentity,
+    speechLanguages: suspend () -> Languages? = { null },
+    onDownloadLanguage: (String) -> Unit = {},
 ) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -271,13 +274,14 @@ fun SettingsScreen(
                         "Turn off if JetStream shows it is listening but never hears you: speech then goes to the device's default recognizer, which may send audio to its maker.",
                         settings.onDeviceSpeech,
                     ) { on -> onChange { it.copy(onDeviceSpeech = on) } }
+                    SpeechLanguage(settings.speechLanguage, speechLanguages, onDownloadLanguage) { tag -> onChange { it.copy(speechLanguage = tag) } }
                     Labelled("Act after a pause of", if (settings.speechSettleMs == 0) "the recognizer decides" else "${settings.speechSettleMs} ms")
                     Slider(
                         value = settings.speechSettleMs.toFloat(),
                         onValueChange = { v -> onChange { it.copy(speechSettleMs = (v / 100f).roundToInt() * 100) } },
-                        valueRange = 0f..2000f,
+                        valueRange = 0f..3000f,
                     )
-                    Hint("How long the words you said must stay unchanged before JetStream acts on them. Shorter is quicker but can cut you off mid-sentence. 0 waits for the speech recognizer to decide you have finished, which is often a second or two.")
+                    Hint("How long you must be quiet, with no new words, before JetStream acts on what you said. Shorter is quicker but can cut you off when you stop to think. 0 leaves it to the speech recognizer.")
                     Toggle(
                         "Say \"On it\"",
                         "Acknowledge a spoken request at once, while the first step is still being worked out.",
@@ -427,6 +431,36 @@ internal fun Title(text: String) {
 internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
+}
+
+/** Lists the kinds of English the on-device recognizer has, since which one fits is for the speaker to say. */
+@Composable
+private fun SpeechLanguage(chosen: String, load: suspend () -> Languages?, onDownload: (String) -> Unit, onChoose: (String) -> Unit) {
+    var languages by androidx.compose.runtime.remember { mutableStateOf<Languages?>(null) }
+    var asked by androidx.compose.runtime.remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        languages = load()
+        asked = true
+    }
+    fun english(tags: List<String>) = tags.filter { it.startsWith("en", ignoreCase = true) }
+    fun name(tag: String) = java.util.Locale.forLanguageTag(tag).let { "${it.displayName} ($tag)" }
+    Labelled("Speech language", if (chosen.isEmpty()) "the device's language" else name(chosen))
+    Hint("Pick the English that is closest to how you speak. It applies to on-device recognition, and nothing leaves the device because of it.")
+    val installed = english(languages?.installed.orEmpty())
+    val downloadable = english(languages?.downloadable.orEmpty())
+    if (asked && languages == null) Hint("This device's recognizer does not say which languages it has.")
+    (listOf("") + installed + listOfNotNull(chosen.takeIf { it.isNotEmpty() && it !in installed })).distinct().forEach { tag ->
+        Row(
+            Modifier.fillMaxWidth().selectable(selected = chosen == tag, role = Role.RadioButton, onClick = { onChoose(tag) }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = chosen == tag, onClick = null, modifier = Modifier.padding(10.dp))
+            Text(if (tag.isEmpty()) "The device's language" else name(tag))
+        }
+    }
+    downloadable.forEach { tag ->
+        TextButton(onClick = { onDownload(tag) }) { Text("Download ${name(tag)}") }
+    }
 }
 
 @Composable

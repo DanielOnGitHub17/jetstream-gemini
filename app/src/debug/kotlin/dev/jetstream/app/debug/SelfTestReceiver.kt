@@ -54,6 +54,7 @@ import java.io.IOException
  * With `--ez offer true` or `false` it answers "Was that for me?" as a tap on Yes or No would.
  * With `--ez pc_bridge true` it turns the PC bridge on,
  * and with `--ez priority_tier true` OpenAI's priority tier.
+ * With `--ez speech_languages true` it logs the languages of the on-device recognizer, and `--es speech_language en-GB` picks one.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
@@ -104,6 +105,19 @@ class SelfTestReceiver : BroadcastReceiver() {
         if (intent.hasExtra("start_while_judging")) {
             val on = intent.getBooleanExtra("start_while_judging", true)
             (context.applicationContext as JetStreamApp).settings.update { it.copy(startWhileJudging = on) }
+            return
+        }
+        if (intent.getBooleanExtra("speech_languages", false)) {
+            val runtime = (context.applicationContext as JetStreamApp).runtime
+            kotlinx.coroutines.MainScope().launch {
+                val languages = runtime.speechLanguages()
+                Log.i("JetStream", "speech languages on the device: ${languages?.installed ?: "not reported"}; downloadable: ${languages?.downloadable?.size ?: 0}, English among them: ${languages?.downloadable?.filter { it.startsWith("en") }}")
+            }
+            return
+        }
+        if (intent.hasExtra("speech_language")) {
+            val tag = intent.getStringExtra("speech_language").orEmpty()
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(speechLanguage = tag) }
             return
         }
         if (intent.hasExtra("priority_tier")) {

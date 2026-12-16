@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import dev.jetstream.core.voice.PhraseEnd
 import dev.jetstream.core.voice.ListeningWatch
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -21,6 +22,11 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
+/** One finished phrase: the recognizer's best [text], every reading it offered, best first, and how sure it was of the best, 0 to 1. */
+data class Recognized(val text: String, val alternatives: List<String>, val confidence: Float?)
+
+data class Languages(val installed: List<String>, val downloadable: List<String>)
+
 /**
  * [settleMs] is how long the words on screen must stay unchanged before they are taken as the
  * whole sentence, without waiting for the recognizer to decide the user has stopped. 0 waits for it.
@@ -28,9 +34,17 @@ import kotlin.coroutines.resume
 class VoiceInput(
     private val context: Context,
     private val preferOnDevice: () -> Boolean = { true },
+    /** A language tag such as "en-NG"; empty leaves the choice to the recognizer, which takes the device's language. */
+    private val language: () -> String = { "" },
+    /** Words the recognizer should expect: app names, names on screen, the wake phrase. Recognizers are free to ignore them. */
+    private val hints: () -> List<String> = { emptyList() },
     private val settleMs: () -> Long = { 0 },
 ) {
     private val main = Handler(Looper.getMainLooper())
+
+    /** The last finished phrase with everything the recognizer said about it. Set just before the phrase is handed on. */
+    var lastHeard: Recognized? = null
+        private set
 
     val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) || onDevice
 
@@ -46,6 +60,10 @@ class VoiceInput(
 
     /** True when the last [listen] ended because the recognizer was refused, failed or hung, not because nobody spoke. */
     var troubled = false
+        private set
+
+    /** True when the last session heard a voice for a while and the recognizer made no words of it. */
+    var missedSpeech = false
         private set
 
     /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
@@ -119,6 +137,10 @@ class VoiceInput(
         var lastSign = started
         var loudest = Float.NEGATIVE_INFINITY
         var quietest = Float.POSITIVE_INFINITY
+        var lastVoiced = 0L
+        var voicedMs = 0L
+        var lastLevel = 0L
+        missedSpeech = false
         try {
             return suspendCancellableCoroutine { continuation ->
                 fun finish(text: String?, error: Int? = null, how: String = "recognizer") {
@@ -136,10 +158,20 @@ class VoiceInput(
                         Log.i(TAG, "voice: speech ${now - began} ms, end-of-speech wait ${now - lastWord} ms, ended by $how, " +
                             (if (onDevice) "on-device" else "default") + " recognizer")
                     }
+                    if (text.isNullOrBlank() && error == SpeechRecognizer.ERROR_NO_MATCH && voicedMs >= MISSED_AFTER_MS) {
+                        missedSpeech = true
+                        Log.i(TAG, "voice: a voice for $voicedMs ms and no words from the recognizer")
+                    }
                     continuation.resume(text?.trim()?.takeIf { it.isNotEmpty() } to error)
                 }
                 recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onResults(results: Bundle) = finish(best(results))
+                    override fun onResults(results: Bundle) {
+                        val heard = recognized(results)
+                        // A draft that the recognizer then changed is the part of a rough transcript that waiting for it avoids.
+                        if (heard != null && latest.isNotBlank()) Log.i(TAG, "voice: finished result ${if (heard.text.trim() == latest.trim()) "same as" else "differs from"} the last draft")
+                        lastHeard = heard
+                        finish(heard?.text)
+                    }
                     override fun onError(error: Int) {
                         Log.i(TAG, "speech recognizer error $error" + if (onDevice) " (on-device)" else "")
                         finish(null, error)
@@ -153,10 +185,27 @@ class VoiceInput(
                         lastWord = SystemClock.elapsedRealtime()
                         if (settle <= 0) return
                         early?.let(main::removeCallbacks)
-                        early = Runnable { finish(latest, how = "words unchanged for $settle ms") }.also { main.postDelayed(it, settle) }
+                        early = object : Runnable {
+                            override fun run() {
+                                // Unchanged words do not mean the speaker has stopped: the recognizer runs behind the voice.
+                                val wait = PhraseEnd.waitMs(SystemClock.elapsedRealtime(), lastWord, lastVoiced, settle)
+                                if (wait > 0) {
+                                    main.postDelayed(this, wait)
+                                    return
+                                }
+                                // The finished result corrects the draft, so it is asked for and briefly waited on before the draft is taken.
+                                recognizer.stopListening()
+                                early = Runnable {
+                                    lastHeard = Recognized(latest, listOf(latest), null)
+                                    finish(latest, how = "a pause of $settle ms, and no finished result in $FINAL_WAIT_MS ms")
+                                }.also { main.postDelayed(it, FINAL_WAIT_MS) }
+                            }
+                        }.also { main.postDelayed(it, settle) }
                     }
                     override fun onSegmentResults(segmentResults: Bundle) {
-                        best(segmentResults)?.trim()?.takeIf { it.isNotEmpty() }?.let { onSegment?.invoke(it) }
+                        val heard = recognized(segmentResults)?.takeIf { it.text.isNotBlank() } ?: return
+                        lastHeard = heard
+                        onSegment?.invoke(heard.text.trim())
                     }
                     override fun onEndOfSegmentedSession() = finish(null)
                     override fun onReadyForSpeech(params: Bundle?) {
@@ -178,6 +227,11 @@ class VoiceInput(
                         lastSign = SystemClock.elapsedRealtime()
                         if (rmsdB > loudest) loudest = rmsdB
                         if (rmsdB < quietest) quietest = rmsdB
+                        if (PhraseEnd.voiced(rmsdB, quietest, loudest)) {
+                            if (lastLevel != 0L) voicedMs += (lastSign - lastLevel).coerceAtMost(LEVEL_GAP_MS)
+                            lastVoiced = lastSign
+                        }
+                        lastLevel = lastSign
                         if (ready == 0L) {
                             ready = lastSign
                             onReady()
@@ -192,11 +246,17 @@ class VoiceInput(
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, ALTERNATIVES)
+                language().takeIf { it.isNotBlank() }?.let { intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    hints().filter { it.isNotBlank() }.distinct().take(MAX_HINTS).takeIf { it.isNotEmpty() }
+                        ?.let { intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(it)) }
+                }
                 if (onSegment == null) {
-                    // Recognizers are free to ignore these, and many do; the unchanged-words timer above does not depend on them.
-                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
-                        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_MS)
+                    // Recognizers are free to ignore these. One that honours them must not end a phrase sooner than the pause the user chose.
+                    val silence = maxOf(SILENCE_MS, settle)
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
+                        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
                 }
                 if (onSegment != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
@@ -229,6 +289,52 @@ class VoiceInput(
     private fun best(bundle: Bundle): String? =
         bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
+    private fun recognized(bundle: Bundle): Recognized? {
+        val all = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }.orEmpty()
+        val text = all.firstOrNull() ?: return null
+        // Recognizers report -1 when they have no confidence to give.
+        val confidence = bundle.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it >= 0f }
+        Log.i(TAG, "voice: ${all.size} alternative${if (all.size == 1) "" else "s"}, confidence ${confidence?.let { "%.2f".format(it) } ?: "not given"}")
+        return Recognized(text, all.distinct(), confidence)
+    }
+
+    /** The on-device languages of the recognizer: those ready to use, and those it would first have to download. */
+    suspend fun languages(): Languages? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return null
+        return withContext(Dispatchers.Main) {
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(LANGUAGES_WITHIN_MS) {
+                    suspendCancellableCoroutine { continuation ->
+                        recognizer.checkRecognitionSupport(
+                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), context.mainExecutor,
+                            object : android.speech.RecognitionSupportCallback {
+                                override fun onSupportResult(support: android.speech.RecognitionSupport) {
+                                    if (continuation.isActive) continuation.resume(
+                                        Languages(support.installedOnDeviceLanguages.sorted(), (support.supportedOnDeviceLanguages - support.installedOnDeviceLanguages.toSet()).sorted()),
+                                    )
+                                }
+                                override fun onError(error: Int) {
+                                    if (continuation.isActive) continuation.resume(null)
+                                }
+                            },
+                        )
+                    }
+                }
+            } finally {
+                recognizer.destroy()
+            }
+        }
+    }
+
+    /** Asks the recognizer to fetch [tag]; it shows its own download prompt where it needs one. */
+    fun download(tag: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return
+        val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        recognizer.triggerModelDownload(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag))
+        main.postDelayed(recognizer::destroy, LANGUAGES_WITHIN_MS)
+    }
+
     private companion object {
         const val TAG = "JetStream"
 
@@ -237,6 +343,12 @@ class VoiceInput(
         val QUIET_ERRORS = setOf(null, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
         const val HUNG = -1
         const val WATCH_EVERY_MS = 500L
+        const val ALTERNATIVES = 5
+        const val MAX_HINTS = 100
+        const val FINAL_WAIT_MS = 500L
+        const val MISSED_AFTER_MS = 1000L
+        const val LEVEL_GAP_MS = 200L
+        const val LANGUAGES_WITHIN_MS = 4000L
         const val SEGMENT_SILENCE_MS = 1200L
         const val SILENCE_MS = 600L
     }

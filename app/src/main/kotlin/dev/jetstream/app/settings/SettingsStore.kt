@@ -80,7 +80,7 @@ data class AppSettings(
     /** One tap on the mic keeps it listening, across requests, tasks, questions and silences, until it is tapped again. */
     val handsFree: Boolean = true,
     /** Milliseconds the heard words must stay unchanged before JetStream acts on them; 0 waits for the recognizer. */
-    val speechSettleMs: Int = 700,
+    val speechSettleMs: Int = 1500,
     val keepListening: Boolean = true,
     /** Off by default: speech keeps the microphone shut while it plays and tells the user nothing the pill does not. */
     val speakReplies: Boolean = false,
@@ -88,6 +88,8 @@ data class AppSettings(
     val showText: Boolean = false,
     /** Off sends speech to the device's default recognizer, for a device whose on-device one hears nothing. */
     val onDeviceSpeech: Boolean = true,
+    /** A language tag for the recognizer, such as "en-NG". Empty means the device's own language. */
+    val speechLanguage: String = "",
     /** Lets an agent on a PC, connected by USB, use the device through JetStream's tools. */
     /** OpenAI only: faster replies at a higher price. */
     val priorityTier: Boolean = false,
@@ -172,11 +174,12 @@ class SettingsStore(context: Context) {
             .putBoolean("strictApprovals", s.strictApprovals)
             .putString("riskyTerms", s.riskyTerms)
             .putBoolean(HANDS_FREE, s.handsFree)
-            .putInt("speechSettleMs", s.speechSettleMs)
+            .putInt(PAUSE_KEY, s.speechSettleMs)
             .putBoolean("keepListening", s.keepListening)
             .putBoolean(SPEAK_REPLIES, s.speakReplies)
             .putBoolean("showText", s.showText)
             .putBoolean("onDeviceSpeech", s.onDeviceSpeech)
+            .putString("speechLanguage", s.speechLanguage)
             .putBoolean("pcBridge", s.pcBridge)
             .putBoolean("startWhileJudging", s.startWhileJudging)
             .putBoolean("priorityTier", s.priorityTier)
@@ -207,11 +210,12 @@ class SettingsStore(context: Context) {
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
             strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),
             handsFree = prefs.getBoolean(HANDS_FREE, d.handsFree),
-            speechSettleMs = prefs.getInt("speechSettleMs", d.speechSettleMs).coerceIn(0, 2000),
+            speechSettleMs = prefs.getInt(PAUSE_KEY, d.speechSettleMs).coerceIn(0, 3000),
             keepListening = prefs.getBoolean("keepListening", d.keepListening),
             speakReplies = prefs.getBoolean(SPEAK_REPLIES, d.speakReplies),
             showText = prefs.getBoolean("showText", d.showText),
             onDeviceSpeech = prefs.getBoolean("onDeviceSpeech", d.onDeviceSpeech),
+            speechLanguage = prefs.getString("speechLanguage", d.speechLanguage) ?: d.speechLanguage,
             pcBridge = prefs.getBoolean("pcBridge", d.pcBridge),
             startWhileJudging = prefs.getBoolean("startWhileJudging", d.startWhileJudging),
             priorityTier = prefs.getBoolean("priorityTier", d.priorityTier),
@@ -243,6 +247,8 @@ class SettingsStore(context: Context) {
     private companion object {
         // Renamed when their defaults flipped, so that installs holding the old defaults pick up the new ones.
         const val SPEAK_REPLIES = "speakAloud"
+        // Not "speechSettleMs": that key holds the 700 ms that was once the default and cut people off mid-sentence.
+        const val PAUSE_KEY = "speechPauseMs"
         const val HANDS_FREE = "listenUntilPaused"
 
         /** The word list earlier versions saved as their default, which stopped before every send. */
