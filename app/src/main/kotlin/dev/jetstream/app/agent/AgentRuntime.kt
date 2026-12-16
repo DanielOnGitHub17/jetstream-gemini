@@ -12,6 +12,7 @@ import dev.jetstream.app.settings.Engine
 import dev.jetstream.app.settings.SettingsStore
 import dev.jetstream.app.settings.VoiceEngine
 import dev.jetstream.app.voice.LiveVoice
+import dev.jetstream.app.voice.OpenAiEars
 import dev.jetstream.app.voice.VoiceIdentity
 import dev.jetstream.app.voice.VoiceInput
 import dev.jetstream.app.voice.VoiceOutput
@@ -138,9 +139,16 @@ class AgentRuntime(
     private val voice: VoiceIdentity,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val ears = OpenAiEars({ settings.apiKey(Provider.OPENAI) }, { speechHints }) { settings.settings.value.speechSettleMs.toLong() }
     private val voiceIn = VoiceInput(
         context, { settings.settings.value.onDeviceSpeech }, { settings.settings.value.speechLanguage }, { speechHints },
-    ) { settings.settings.value.speechSettleMs.toLong() }
+        { settings.settings.value.speechSettleMs.toLong() },
+        cloud = { ears.takeIf { settings.settings.value.openAiSpeech } },
+        onCloudFailed = { showAnswer(CLOUD_SPEECH_FAILED, STATUS_SHOWN_MS) },
+    )
+
+    /** Plays recorded speech to the OpenAI recognizer in place of the microphone. For tests. */
+    fun hearRecording(pcm: ShortArray) = ears.inject(pcm)
 
     /** Read when a listening session starts, so it is refreshed before each one and never on the main thread's time. */
     @Volatile
@@ -1264,6 +1272,7 @@ class AgentRuntime(
         private const val UNSURE_BELOW = 0.6f
         private const val HEARD_SHOWN = 120
         const val STATUS_SHOWN_MS = 8_000L
+        const val CLOUD_SPEECH_FAILED = "OpenAI speech did not answer. Using this device's recognizer for a minute."
         const val MAYBE_NO_ANSWER = "(Heard while your question waited, and it may not be an answer to it.) "
         const val ANSWER_TIMEOUT_MS = 90_000L
         const val RELISTEN_DELAY_MS = 500L

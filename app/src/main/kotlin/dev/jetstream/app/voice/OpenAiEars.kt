@@ -1,0 +1,127 @@
+package dev.jetstream.app.voice
+
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.SystemClock
+import android.util.Log
+import dev.jetstream.core.openai.OpenAiTranscriber
+import dev.jetstream.core.voice.PhraseEnd
+import dev.jetstream.core.voice.UtteranceCollector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Hears with OpenAI's transcription model. The microphone is read here and cut into utterances on the device, so
+ * silence and the room never leave it: only a stretch with a voice in it is sent, once the speaker pauses.
+ */
+class OpenAiEars(
+    private val apiKey: () -> String?,
+    private val keywords: () -> List<String>,
+    private val pauseMs: () -> Long,
+) {
+    class Heard(val text: String?, val failed: Boolean = false, val missedSpeech: Boolean = false)
+
+    private val feed = ConcurrentLinkedQueue<ShortArray>()
+
+    /** After a failure the recognizer on the device is used until this time, so a dead connection is not tried for every phrase. */
+    @Volatile private var restUntil = 0L
+
+    val usable: Boolean get() = !apiKey().isNullOrBlank() && SystemClock.elapsedRealtime() >= restUntil
+
+    /** Plays recorded speech in place of the microphone. For tests on a device with no one to talk. */
+    fun inject(pcm: ShortArray) {
+        pcm.asList().chunked(FRAME).forEach { feed += it.toShortArray() }
+        repeat(TAIL_FRAMES) { feed += ShortArray(FRAME) }
+    }
+
+    /** Listens for one utterance, however many pauses it has. Null text with nothing else set means nobody spoke. */
+    @SuppressLint("MissingPermission")
+    suspend fun listen(onBegin: () -> Unit, onReady: () -> Unit, onPartial: (String) -> Unit): Heard = withContext(Dispatchers.IO) {
+        val key = apiKey() ?: return@withContext Heard(null, failed = true)
+        val transcriber = OpenAiTranscriber(key)
+        val base = pauseMs().coerceAtLeast(SHORTEST_HOLD_MS)
+        val collector = UtteranceCollector(RATE, holdMs = base)
+        val recorder = runCatching {
+            val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minimum, FRAME * 2 * 8),
+            ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+        }.getOrNull()
+        if (recorder == null && feed.isEmpty()) return@withContext Heard(null, failed = true)
+        val words = keywords()
+        var ahead: Deferred<Result<String>>? = null
+        val started = SystemClock.elapsedRealtime()
+        try {
+            recorder?.startRecording()
+            withContext(Dispatchers.Main) { onReady() }
+            val buffer = ShortArray(FRAME)
+            while (true) {
+                coroutineContext.ensureActive()
+                val frame = feed.poll() ?: if (recorder == null) ShortArray(FRAME).also { Thread.sleep(FRAME_MS) } else {
+                    val read = recorder.read(buffer, 0, FRAME)
+                    if (read <= 0) return@withContext Heard(null, failed = true)
+                    buffer.copyOf(read)
+                }
+                when (val event = collector.add(frame)) {
+                    null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
+                    UtteranceCollector.Event.Began -> withContext(Dispatchers.Main) { onBegin() }
+                    is UtteranceCollector.Event.Paused -> ahead = CoroutineScope(coroutineContext).async {
+                        runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
+                            // A sentence that stops on "to" or "and" is waited for longer; the speaker is finding the next word.
+                            collector.holdMs = if (PhraseEnd.looksCutOff(text)) base + CUT_SHORT_EXTRA_MS else base
+                            if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
+                        }
+                    }
+                    UtteranceCollector.Event.Resumed -> {
+                        ahead?.cancel()
+                        ahead = null
+                    }
+                    is UtteranceCollector.Event.Ended -> {
+                        val ended = SystemClock.elapsedRealtime()
+                        // What was sent at the pause is the whole utterance if nothing was said since.
+                        val result = ahead?.let { withTimeoutOrNull(ANSWER_WITHIN_MS) { it.await() } }
+                            ?: withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words) } }
+                        val seconds = event.pcm.size / RATE.toFloat()
+                        val text = result?.getOrNull()
+                        if (text == null) {
+                            restUntil = SystemClock.elapsedRealtime() + REST_MS
+                            Log.w(TAG, "ears: OpenAI gave no text for %.1f s of speech (%s); on-device for a while".format(seconds, result?.exceptionOrNull()?.message ?: "too slow"))
+                            return@withContext Heard(null, failed = true, missedSpeech = true)
+                        }
+                        Log.i(TAG, "ears: %.1f s of speech, text %d ms after it was taken as over".format(seconds, SystemClock.elapsedRealtime() - ended))
+                        return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank())
+                    }
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            Heard(null)
+        } finally {
+            ahead?.cancel()
+            runCatching { recorder?.stop() }
+            recorder?.release()
+        }
+    }
+
+    private companion object {
+        const val TAG = "JetStream"
+        const val RATE = 16_000
+        const val FRAME_MS = 20L
+        const val FRAME = 320
+        const val TAIL_FRAMES = 200
+        const val SHORTEST_HOLD_MS = 1_200L
+        const val CUT_SHORT_EXTRA_MS = 1_500L
+        const val QUIET_SESSION_MS = 30_000L
+        const val ANSWER_WITHIN_MS = 6_000L
+        const val REST_MS = 60_000L
+    }
+}
