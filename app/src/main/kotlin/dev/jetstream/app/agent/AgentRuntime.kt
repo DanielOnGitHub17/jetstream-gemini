@@ -149,8 +149,9 @@ class AgentRuntime(
     private suspend fun refreshSpeechHints() {
         val device = JetStreamAccessibilityService.connected.value ?: return
         speechHints = runCatching {
+            appLabels = device.launchableApps().mapTo(mutableSetOf()) { it.label }
             SpeechHints.of(
-                device.launchableApps().map { it.label },
+                appLabels.toList(),
                 device.uiTree().filterNot { it.password || it.editable }.map { it.text },
                 state.value.transcript.filter { it.speaker == Speaker.USER }.takeLast(RECENT_FOR_HINTS).map { it.text },
             )
@@ -195,7 +196,12 @@ class AgentRuntime(
     private var scripted = false
     private val attention = Attention(
         ::sorter, { JetStreamAccessibilityService.connected.value?.launchableApps().orEmpty().map { it.label } }, judging = ::sendAhead,
+        // Apps are told to the judge separately, and the wake phrase is no name of a person.
+        names = { speechHints.filter { hint -> hint !in appLabels && !hint.contains("JetStream") } },
     )
+
+    @Volatile
+    private var appLabels: Set<String> = emptySet()
 
     /** Counts questions and confirmations, so that an answer can be told to belong to this one. */
     private var asks = 0
@@ -291,7 +297,8 @@ class AgentRuntime(
             JudgeChoice.LUNA,
         )
         val judge = choices.firstNotNullOfOrNull { choice -> settings.apiKey(choice.provider)?.let { Judges.create(choice, it) } }
-        return Triage(judge)
+        val repair = settings.apiKey(Provider.OPENAI)?.takeIf { current.repairSpeech }?.let { Judges.repair(JudgeChoice.LUNA, it) }
+        return Triage(judge, repair = repair)
     }
 
     private fun startModel(device: DeviceController, current: AppSettings, message: String) {
@@ -459,7 +466,8 @@ class AgentRuntime(
         val whose = if (match != null) suspend { match } else voice.since(since)
         scope.launch {
             try {
-                hear(Utterance(said, vouched, whose), unsure)
+                val readings = voiceIn.lastHeard?.takeIf { said.endsWith(it.text.trim()) }?.alternatives.orEmpty()
+                hear(Utterance(said, vouched, readings, whose), unsure)
             } finally {
                 // Last, because releasing the hold can run the loop on the spot, and it must find what was said waiting.
                 agent?.userSpeaking(false)
@@ -478,14 +486,17 @@ class AgentRuntime(
     private suspend fun hear(utterance: Utterance, unsure: Boolean = false) {
         val said = utterance.text
         val hearing = attention.hear(utterance, ::moment)
+        val repaired = utterance.verdict?.heardAs
         when (hearing) {
-            is Hearing.Start -> unsureHearing = unsure
-            is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure
-            is Hearing.Offer -> offeredUnsure = unsure
+            is Hearing.Start -> unsureHearing = unsure || repaired != null
+            is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure || repaired != null
+            is Hearing.Offer -> offeredUnsure = unsure || repaired != null
             else -> Unit
         }
         if (unsure) Log.i(TAG, "voice: not sure of these words (cut short, joined, a draft or low confidence)")
-        val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source})" }.orEmpty()
+        val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source}${if (repaired != null) ", repaired" else ""})" }.orEmpty()
+        if (repaired != null && BuildConfig.DEBUG) Log.i(TAG, "heard as: \"$repaired\"")
+        routed(hearing.label, utterance, said)
         // What people say near an open microphone does not belong in the log of a build that someone uses.
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
         Log.i(TAG, "heard: ${hearing.label}$sorted, voice ${utterance.match?.name?.lowercase() ?: "not checked"}: $words")
@@ -767,8 +778,21 @@ class AgentRuntime(
      * Timing lines go to a small file as well as the log, because a device's log keeps only the
      * last minute or so. They hold numbers and tool names, never what was said or seen.
      */
-    private fun journal(line: String) {
-        Log.i(TAG, line)
+    /**
+     * One line for each sentence heard, in the same file as the timings: what was made of it, how, and how long the
+     * words were. Never the words, so the file can be read to see why something started without holding what was said.
+     */
+    private fun routed(label: String, utterance: Utterance, said: String) {
+        val verdict = utterance.verdict
+        val how = verdict?.let { "${it.kind.name.lowercase()} by ${it.source} in ${it.ms} ms" } ?: "no judge asked"
+        val repair = verdict?.heardAs?.let { " repaired=${it.split(' ').size}w" }.orEmpty()
+        val recognizer = voiceIn.lastHeard?.takeIf { it.text.trim() == said }
+            ?.let { " readings=${it.alternatives.size} confidence=${it.confidence?.let { c -> "%.2f".format(c) } ?: "none"}" }.orEmpty()
+        journal("heard: $label ($how) words=${said.split(' ').size}$repair$recognizer", log = false)
+    }
+
+    private fun journal(line: String, log: Boolean = true) {
+        if (log) Log.i(TAG, line)
         runCatching {
             if (timings.length() > JOURNAL_BYTES) timings.writeText(timings.readLines().takeLast(JOURNAL_LINES).joinToString("\n", postfix = "\n"))
             timings.appendText("${java.time.Instant.now()} ${settings.settings.value.provider.name.lowercase()} $line\n")
