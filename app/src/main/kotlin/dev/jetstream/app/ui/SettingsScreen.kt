@@ -301,6 +301,11 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Toggle(
+                        "Start working while it decides",
+                        "When a sentence has to be sorted first, the model is asked what to do about it at the same time, so a real request loses no time. Nothing is done on the screen until the sentence is taken as a request. Side talk then costs the start of one model request.",
+                        settings.startWhileJudging,
+                    ) { on -> onChange { it.copy(startWhileJudging = on) } }
                     Labelled("Voice engine", settings.voiceEngine.label)
                     dev.jetstream.app.settings.VoiceEngine.entries.forEach { choice ->
                         Row(
