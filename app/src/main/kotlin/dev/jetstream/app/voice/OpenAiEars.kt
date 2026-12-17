@@ -61,6 +61,10 @@ class OpenAiEars(
         if (recorder == null && feed.isEmpty()) return@withContext Heard(null, failed = true)
         val words = keywords()
         var ahead: Deferred<Result<String>>? = null
+        var resumes = 0
+        // The words as they stood at an earlier pause, and at a later one when sound went on and no word was added.
+        var settled: String? = null
+        var unchanged: String? = null
         val started = SystemClock.elapsedRealtime()
         try {
             recorder?.startRecording()
@@ -75,7 +79,12 @@ class OpenAiEars(
                     if (read <= 0) return@withContext Heard(null, failed = true)
                     buffer.copyOf(read)
                 }
-                when (val event = collector.add(frame)) {
+                val event = collector.add(frame)
+                unchanged?.takeIf { collector.isOpen }?.let { text ->
+                    Log.i(TAG, "ears: sound went on but no word was added; taken as over")
+                    return@withContext Heard(text)
+                }
+                when (event) {
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
                     UtteranceCollector.Event.Began -> withContext(Dispatchers.Main) { onBegin() }
                     is UtteranceCollector.Event.Paused -> {
@@ -88,13 +97,15 @@ class OpenAiEars(
                             }.onSuccess { text ->
                                 Log.i(TAG, "ears: words at the pause ${if (PhraseEnd.looksCutOff(text)) "stop mid-sentence; waiting longer" else "read as finished"}")
                                 if (!PhraseEnd.looksCutOff(text)) collector.holdMs = base
+                                if (text.isNotBlank() && sameWords(text, settled)) unchanged = text
+                                settled = text.takeIf { !PhraseEnd.looksCutOff(it) }
                                 if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
                             }
                         }
                     }
                     UtteranceCollector.Event.Resumed -> {
-                        Log.i(TAG, "ears: speaking again after ${collector.silentMs} ms")
-                        ahead?.cancel()
+                        resumes++
+                        // The request at the pause is left to finish: its words are what the next pause is compared with.
                         ahead = null
                         collector.holdMs = base
                     }
@@ -110,7 +121,11 @@ class OpenAiEars(
                             Log.w(TAG, "ears: OpenAI gave no text for %.1f s of speech (%s); on-device for a while".format(seconds, result?.exceptionOrNull()?.message ?: "too slow"))
                             return@withContext Heard(null, failed = true, missedSpeech = true)
                         }
-                        Log.i(TAG, "ears: %.1f s of speech, text %d ms after it was taken as over".format(seconds, SystemClock.elapsedRealtime() - ended))
+                        Log.i(
+                            TAG,
+                            "ears: %.1f s of speech, text %d ms after it was taken as over; went on %d times after a pause; voice %.0f dB, room %.0f dB, %d ms of quieter sound not counted"
+                                .format(seconds, SystemClock.elapsedRealtime() - ended, resumes, collector.speakerDb, collector.roomDb, collector.passedOverMs),
+                        )
                         return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank())
                     }
                 }
@@ -125,6 +140,11 @@ class OpenAiEars(
             runCatching { recorder?.stop() }
             recorder?.release()
         }
+    }
+
+    private fun sameWords(text: String, earlier: String?): Boolean {
+        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+        return earlier != null && words(text) == words(earlier)
     }
 
     private companion object {
