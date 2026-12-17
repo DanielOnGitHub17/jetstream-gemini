@@ -62,6 +62,7 @@ class OpenAiEars(
         val words = keywords()
         var ahead: Deferred<Result<String>>? = null
         var checking: Deferred<Unit>? = null
+        var wordless = false
         var resumes = 0
         // The words as they stood at an earlier pause, and at a later one when sound went on and no word was added.
         var settled: String? = null
@@ -81,13 +82,26 @@ class OpenAiEars(
                     buffer.copyOf(read)
                 }
                 val event = collector.add(frame)
+                // Music in a lobby or a café goes on without a pause and holds no words: it is no one speaking.
+                if (wordless && collector.isOpen) {
+                    Log.i(TAG, "ears: sound with no pause and no words in it; not a voice, listening again")
+                    collector.drop()
+                    checking?.cancel()
+                    wordless = false
+                    settled = null
+                    unchanged = null
+                    continue
+                }
                 unchanged?.takeIf { collector.isOpen }?.let { text ->
                     Log.i(TAG, "ears: sound went on but no word was added; taken as over")
                     return@withContext Heard(text)
                 }
                 when (event) {
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
-                    UtteranceCollector.Event.Began -> withContext(Dispatchers.Main) { onBegin() }
+                    UtteranceCollector.Event.Began -> {
+                        wordless = false
+                        withContext(Dispatchers.Main) { onBegin() }
+                    }
                     is UtteranceCollector.Event.Paused -> {
                         // Until the words so far are known, wait as for a sentence cut short: "send a message to" must not end on a slow reply.
                         collector.holdMs = base + CUT_SHORT_EXTRA_MS
@@ -108,8 +122,9 @@ class OpenAiEars(
                         // Not the whole utterance, so never used as its words: only to see whether any are still being added.
                         checking = CoroutineScope(coroutineContext).async {
                             runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
+                                wordless = text.isBlank()
                                 val still = text.isNotBlank() && sameWords(text, settled)
-                                Log.i(TAG, "ears: sound for %.0f s with no pause; %s".format(event.pcm.size / RATE.toFloat(), if (still) "no word added since the last look, taken as over" else "words still coming"))
+                                Log.i(TAG, "ears: sound for %.0f s with no pause; %s".format(event.pcm.size / RATE.toFloat(), when { text.isBlank() -> "no words in it"; still -> "no word added since the last look, taken as over"; else -> "words still coming" }))
                                 if (still) unchanged = text
                                 settled = text.takeIf { !PhraseEnd.looksCutOff(it) }
                                 if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }

@@ -52,6 +52,17 @@ class UtteranceCollectorTest {
         assertEquals(listOf("Began", "Paused", "Resumed"), paused.map { it::class.simpleName })
     }
 
+    @Test
+    fun `a stretch given up as no one speaking leaves the collector waiting for a voice`() {
+        // The shape of a real five minutes in a hotel lobby: background music near -47 dB that opened stretch after stretch.
+        val music = { ms: Int -> sound(ms, 200) }
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        assertEquals(listOf("Began", "GoingOn"), run(collector, room(500), music(6000)).map { it::class.simpleName })
+        collector.drop()
+        assertTrue(!collector.isOpen)
+        assertEquals("Began", run(collector, voice(1000)).first()::class.simpleName)
+    }
+
     private fun sound(ms: Int, amplitude: Int, hz: Int = 330) =
         List(ms / 20) { n -> ShortArray(frame) { i -> (amplitude * sin(2 * PI * hz * (n * frame + i) / rate)).toInt().toShort() } }
 

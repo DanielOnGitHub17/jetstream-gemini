@@ -126,6 +126,15 @@ class UtteranceCollector(
         return null
     }
 
+    /** Gives up the open stretch as no one speaking, and waits for a voice again. */
+    fun drop() {
+        taken.clear()
+        open = false
+        voicedRun = 0
+        openingSum = 0f
+        openingFrames = 0
+    }
+
     private fun goingOn(): Event {
         markedAt = length
         return Event.GoingOn(joined())
