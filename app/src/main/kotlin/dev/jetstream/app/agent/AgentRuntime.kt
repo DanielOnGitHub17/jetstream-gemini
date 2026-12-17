@@ -493,7 +493,9 @@ class AgentRuntime(
     /** Every sentence heard comes through here: [Attention] decides whether it was meant for JetStream, and this does what it says. */
     private suspend fun hear(utterance: Utterance, unsure: Boolean = false) {
         val said = utterance.text
+        val heardAt0 = SystemClock.elapsedRealtime()
         val hearing = attention.hear(utterance, ::moment)
+        val decidedMs = SystemClock.elapsedRealtime() - heardAt0
         val repaired = utterance.verdict?.heardAs
         when (hearing) {
             is Hearing.Start -> unsureHearing = unsure || repaired != null
@@ -502,7 +504,8 @@ class AgentRuntime(
             else -> Unit
         }
         if (unsure) Log.i(TAG, "voice: not sure of these words (cut short, joined, a draft or low confidence)")
-        val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms, ${it.source}${if (repaired != null) ", repaired" else ""})" }.orEmpty()
+        // The whole decision next to the sorter's share of it: the difference is the voice check and whatever else waited.
+        val sorted = utterance.verdict?.let { " (${it.kind.name.lowercase()} in ${it.ms} ms of $decidedMs, ${it.source}${if (repaired != null) ", repaired" else ""})" }.orEmpty()
         if (repaired != null && BuildConfig.DEBUG) Log.i(TAG, "heard as: \"$repaired\"")
         routed(hearing.label, utterance, said)
         // What people say near an open microphone does not belong in the log of a build that someone uses.
@@ -727,6 +730,9 @@ class AgentRuntime(
         }
         voiceArmed = true
         Log.i(TAG, "mic: pressed, listening on" + if (waiting) " (a question is waiting)" else "")
+        settings.settings.value.let {
+            Log.i(TAG, "settings now: speak replies ${it.speakReplies}, hands-free ${it.handsFree}, keep listening ${it.keepListening}, OpenAI speech ${it.openAiSpeech}, pause ${it.speechSettleMs} ms")
+        }
         attention.tapped()
         quiet()
         warmUp()

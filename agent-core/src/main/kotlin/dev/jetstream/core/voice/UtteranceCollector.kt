@@ -38,6 +38,18 @@ class UtteranceCollector(
     private var silence = 0L
     private var length = 0L
     private var paused = false
+    private var speaker = Float.NaN
+    private var openingSum = 0f
+    private var openingFrames = 0
+    private var nearRun = 0L
+    private var passedOver = 0L
+
+    /** The level of the voice that opened the utterance, in decibels below full scale, followed as it rises and falls. */
+    val speakerDb: Float get() = speaker
+    val roomDb: Float get() = floor
+
+    /** Sound in the open utterance that was louder than the room and too quiet to be its speaker: other people, music. */
+    val passedOverMs: Long get() = passedOver
 
     val isOpen: Boolean get() = open
     val silentMs: Long get() = silence
@@ -45,14 +57,28 @@ class UtteranceCollector(
     /** Takes the next stretch of audio, a few tens of milliseconds, and says what changed, if anything. */
     fun add(frame: ShortArray): Event? {
         val ms = frame.size * 1000L / rate
-        val voiced = voiced(level(frame))
+        val db = level(frame)
+        val voiced = voiced(db)
         if (!open) {
             before.addLast(frame)
             beforeSamples += frame.size
             while (beforeSamples - before.first().size >= (preRollMs + openAfterMs) * rate / 1000) beforeSamples -= before.removeFirst().size
-            voicedRun = if (voiced) voicedRun + ms else 0
+            if (voiced) {
+                voicedRun += ms
+                openingSum += db
+                openingFrames++
+            } else {
+                voicedRun = 0
+                openingSum = 0f
+                openingFrames = 0
+            }
             if (voicedRun < openAfterMs) return null
             open = true
+            speaker = openingSum / openingFrames
+            openingSum = 0f
+            openingFrames = 0
+            nearRun = 0
+            passedOver = 0
             taken += before
             before.clear()
             beforeSamples = 0
@@ -63,7 +89,12 @@ class UtteranceCollector(
         }
         taken += frame
         length += ms
-        if (voiced) {
+        // In a room with music or other people talking, only sound near the level of the voice that began counts as that voice going on.
+        val near = voiced && db > speaker - QUIETER_THAN_SPEAKER_DB
+        if (near && db > speaker - FOLLOWS_WITHIN_DB) speaker += FOLLOW_RATE * (db - speaker)
+        nearRun = if (near) nearRun + ms else 0
+        if (voiced && !near) passedOver += ms
+        if (nearRun >= GOES_ON_AFTER_MS) {
             silence = 0
             if (paused) {
                 paused = false
@@ -106,6 +137,10 @@ class UtteranceCollector(
         private const val FLOOR_RISE_DB = 0.02f
         private const val OVER_FLOOR_DB = 10f
         private const val LOUDEST_FIRST_FLOOR_DB = -45f
+        private const val QUIETER_THAN_SPEAKER_DB = 12f
+        private const val FOLLOWS_WITHIN_DB = 6f
+        private const val FOLLOW_RATE = 0.05f
+        private const val GOES_ON_AFTER_MS = 60L
         private const val QUIETEST_VOICE_DB = -50f
 
         /** Level in decibels below full scale; silence is far below any voice. */

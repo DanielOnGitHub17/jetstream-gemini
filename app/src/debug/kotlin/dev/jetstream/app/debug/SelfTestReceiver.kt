@@ -142,6 +142,21 @@ class SelfTestReceiver : BroadcastReceiver() {
             (context.applicationContext as JetStreamApp).settings.update { it.copy(pcBridge = on) }
             return
         }
+        if (intent.hasExtra("speak_replies")) {
+            val on = intent.getBooleanExtra("speak_replies", false)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(speakReplies = on) }
+            return
+        }
+        if (intent.hasExtra("hands_free")) {
+            val on = intent.getBooleanExtra("hands_free", true)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(handsFree = on) }
+            return
+        }
+        if (intent.hasExtra("keep_listening")) {
+            val on = intent.getBooleanExtra("keep_listening", true)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(keepListening = on) }
+            return
+        }
         if (intent.hasExtra("openai_speech")) {
             val on = intent.getBooleanExtra("openai_speech", false)
             (context.applicationContext as JetStreamApp).settings.update { it.copy(openAiSpeech = on) }

@@ -39,6 +39,32 @@ class UtteranceCollectorTest {
         assertTrue(events.last().ms() >= 4500 + 1600 + 7000)
     }
 
+    private fun sound(ms: Int, amplitude: Int, hz: Int = 330) =
+        List(ms / 20) { n -> ShortArray(frame) { i -> (amplitude * sin(2 * PI * hz * (n * frame + i) / rate)).toInt().toShort() } }
+
+    @Test
+    fun `music and other voices do not hold a sentence open once its speaker has stopped`() {
+        // The shape of a real request in a loud room: five seconds of speech, then quieter sound coming and going for twenty more.
+        val others = (1..8).flatMap { sound(2000, 1200) + room(400) }
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        val events = run(collector, room(500), voice(5000), others)
+        // What goes on after the sentence has closed is sound like any other, and may open a stretch of its own.
+        assertEquals(listOf("Began", "Paused", "Ended"), events.take(3).map { it::class.simpleName })
+        assertEquals(300 + 5000 + 1500, events[2].ms())
+    }
+
+    @Test
+    fun `the speaker going on more quietly, or louder, is still the speaker`() {
+        val softer = run(UtteranceCollector(rate, holdMs = 1500), room(500), voice(2000), room(800), sound(2000, 3000), room(2000))
+        assertEquals(listOf("Began", "Paused", "Resumed", "Paused", "Ended"), softer.map { it::class.simpleName })
+        // Opened by someone across the room; the user then speaks up close, pauses, and goes on at their own level.
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        val louder = run(collector, room(500), sound(600, 1200), voice(2000), room(800), voice(1500), sound(1400, 1200))
+        assertEquals(listOf("Began", "Paused", "Resumed", "Paused"), louder.map { it::class.simpleName })
+        assertTrue(collector.passedOverMs >= 1000, "the quieter sound after it was heard and not counted")
+        assertEquals("Ended", run(collector, sound(400, 1200)).first()::class.simpleName)
+    }
+
     @Test
     fun `the room alone opens nothing, and a louder room is learned`() {
         val collector = UtteranceCollector(rate, holdMs = 1500)
