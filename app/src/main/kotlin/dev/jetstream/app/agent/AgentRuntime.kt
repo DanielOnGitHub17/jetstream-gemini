@@ -413,6 +413,7 @@ class AgentRuntime(
     /** The recognizer heard the start of speech. Real recognition and the debug hook both come through here. */
     fun speechBegan() {
         speakingSince = SystemClock.elapsedRealtime()
+        attention.speechBegan()
         if (task?.isActive != true) return
         running?.userSpeaking(true)
         showSpeech("Listening…")
@@ -498,7 +499,7 @@ class AgentRuntime(
         val decidedMs = SystemClock.elapsedRealtime() - heardAt0
         val repaired = utterance.verdict?.heardAs
         when (hearing) {
-            is Hearing.Start -> unsureHearing = unsure || repaired != null
+            is Hearing.Start -> unsureHearing = unsure || repaired != null || hearing.doubted
             is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure || repaired != null
             is Hearing.Offer -> offeredUnsure = unsure || repaired != null
             else -> Unit
@@ -931,9 +932,9 @@ class AgentRuntime(
                 Log.i(TAG, "task ended: " + describe(outcome))
                 // A conversation the provider has rejected would fail the same way on every later request.
                 if (outcome is AgentOutcome.Failed && loop === agent) loop = null
-                val spoken = report(outcome)
-                if (!scripted) attention.finished(request, spoken)
                 val acted = taskSteps.any { it.tools.isNotEmpty() } || taskRepeated != null
+                val spoken = report(outcome, acted)
+                if (!scripted) attention.finished(request, spoken)
                 reportTiming()
                 reportUsage()
                 val problem = spoken.take(120).takeIf { outcome !is AgentOutcome.Completed }
@@ -972,8 +973,9 @@ class AgentRuntime(
         is AgentOutcome.Failed -> "Failed, ${outcome.message}"
     }
 
-    private fun report(outcome: AgentOutcome): String = when (outcome) {
-        is AgentOutcome.Completed -> outcome.text.ifBlank { "Done." }.also { if (outcome.text.isBlank()) append(Speaker.ASSISTANT, it) }
+    private fun report(outcome: AgentOutcome, acted: Boolean): String = when (outcome) {
+        // "Done" after doing nothing tells the user a request was carried out when none was found in what they said.
+        is AgentOutcome.Completed -> outcome.text.ifBlank { if (acted) "Done." else NOTHING_TO_DO }.also { if (outcome.text.isBlank()) append(Speaker.ASSISTANT, it) }
         is AgentOutcome.StepLimit ->
             "I stopped after ${outcome.steps} steps. Do you want me to continue?".also { append(Speaker.SYSTEM, it) }
         is AgentOutcome.Refused -> outcome.message.also { append(Speaker.SYSTEM, it, essential = true) }
@@ -1168,6 +1170,7 @@ class AgentRuntime(
                 voiceIn.listen(
                     onBegin = {
                         speakingSince = SystemClock.elapsedRealtime()
+                        attention.speechBegan()
                         mutableState.update { it.copy(voiced = true, answer = null) }
                         // Listening can go on for a long time; the cache from the mic press may have gone cold.
                         if (task?.isActive != true) warmUp()
@@ -1289,6 +1292,7 @@ class AgentRuntime(
         private const val HEARD_SHOWN = 120
         const val STATUS_SHOWN_MS = 8_000L
         const val LISTENING_OFF = "Listening is off. Press the microphone to talk."
+        const val NOTHING_TO_DO = "I did nothing: I did not find a request in that."
         const val CLOUD_SPEECH_FAILED = "OpenAI speech did not answer. Using this device's recognizer for a minute."
         const val MAYBE_NO_ANSWER = "(Heard while your question waited, and it may not be an answer to it.) "
         const val ANSWER_TIMEOUT_MS = 90_000L

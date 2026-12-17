@@ -40,7 +40,8 @@ sealed class Hearing(val label: String) {
     data object Stop : Hearing("stop")
     data object Pause : Hearing("pause")
     data object Resume : Hearing("go on")
-    data class Start(val request: String) : Hearing("request")
+    /** [doubted] when the sorter was unsure and the form of the words settled it, so sending is checked first. */
+    data class Start(val request: String, val doubted: Boolean = false) : Hearing("request")
 
     /** It may have been for JetStream: show the words, and act only if the user taps. */
     data class Offer(val text: String) : Hearing("offered")
@@ -99,6 +100,11 @@ class Attention(
     /** The user tapped the microphone, so what is said next is for JetStream. */
     fun tapped() {
         attendUntil = clock() + AFTER_TAP_MS
+    }
+
+    /** Someone began to speak. A sentence begun within the time after a tap is for JetStream, however long it runs. */
+    fun speechBegan() {
+        if (clock() < attendUntil) attendUntil = maxOf(attendUntil, clock() + LONGEST_SENTENCE_MS)
     }
 
     /** JetStream has just asked or told the user something. */
@@ -167,6 +173,8 @@ class Attention(
         }
         // "Yes" and "go on" mean something only when JetStream has just asked.
         if (Triage.local(said) != null && !justAsked()) return Hearing.Ignore
+        // "All right, um" after the microphone is pressed is someone gathering their thoughts.
+        if (isFiller(said) && !justAsked()) return Hearing.Ignore
         val clear = addressed || isPlainCommand(said)
         if (clear) return if (voice() == VoiceMatch.DIFFERENT) Hearing.Offer(said) else Hearing.Start(said)
         if (sorter() != null) judging(said)
@@ -175,9 +183,14 @@ class Attention(
         val meant = verdict.heardAs?.let { CalledByName.find(it)?.rest?.takeIf(String::isNotBlank) ?: it } ?: said
         // A repaired sentence that would reach someone else is shown first: the repair may have picked the wrong name.
         val checkFirst = verdict.heardAs != null && REACHES_OTHERS.containsMatchIn(meant.lowercase())
+        val shape = CommandShape.of(meant, appNames())
+        // The judge's doubt about an order is settled by its form: a wrong start can be stopped, and a button nobody presses is a request lost.
+        val ordered = kind == SpeechKind.UNSURE && verdict.source == "judge" && shape != CommandShape.NONE
         return when {
-            kind == SpeechKind.REQUEST -> if (checkFirst || voice() == VoiceMatch.DIFFERENT) Hearing.Offer(meant) else Hearing.Start(meant)
-            kind == SpeechKind.IGNORE || voice() == VoiceMatch.DIFFERENT -> Hearing.Ignore
+            kind == SpeechKind.REQUEST || ordered -> if (checkFirst || voice() == VoiceMatch.DIFFERENT) Hearing.Offer(meant) else Hearing.Start(meant, doubted = ordered)
+            voice() == VoiceMatch.DIFFERENT -> Hearing.Ignore
+            // An order that names an app here is never dropped as talk between people.
+            kind == SpeechKind.IGNORE -> if (shape == CommandShape.NAMES_AN_APP) Hearing.Offer(meant) else Hearing.Ignore
             else -> Hearing.Offer(meant)
         }
     }
@@ -261,6 +274,8 @@ class Attention(
         )
     }
 
+    private fun isFiller(said: String): Boolean = Triage.words(said).split(' ').all { it in FILLERS }
+
     /** A whole sentence that can only be an order to the phone: "turn on dark mode", or "open" and an app that is installed. */
     private suspend fun isPlainCommand(said: String): Boolean = when (val command = LocalCommands.parse(said)) {
         is LocalCommands.Command.Switch, is LocalCommands.Command.Direct -> true
@@ -310,6 +325,9 @@ class Attention(
         const val AFTER_NAME_MS = 8_000L
         const val AFTER_TAP_MS = 10_000L
 
+        /** The longest stretch the microphone takes as one sentence, and the time to make words of it. */
+        private const val LONGEST_SENTENCE_MS = 40_000L
+
         /** The voice comparison runs beside everything else and is never waited for longer than this. */
         const val VOICE_WITHIN_MS = 400L
 
@@ -324,6 +342,7 @@ class Attention(
         private val ALLOW = Regex("(?:yes |okay |ok )?(?:send it|allow(?: it| that| (?:jet ?streams?|it) to (?:do|press|delete|remove) (?:it|that))?)")
         private val REFUSING = setOf("no", "nope", "don't", "deny", "never", "not")
         private val REFUSING_LAST = setOf("don't", "not")
+        private val FILLERS = setOf("all", "right", "alright", "okay", "ok", "so", "well", "um", "uh", "er", "hmm", "yeah", "like", "now", "let's", "see")
         private val NEVER_MIND = setOf("never mind", "nevermind", "no never mind", "oh never mind", "forget it")
 
         private val QUIET = setOf(

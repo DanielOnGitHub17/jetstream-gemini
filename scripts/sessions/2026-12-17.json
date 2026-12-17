@@ -1,0 +1,166 @@
+{
+ "about": "The shape of one real three-minute session on a tablet in a quiet room, with speech recognition by OpenAI: when each stretch of speech ended, how long and how loud it was, how it was sorted and what was done with it. Every sentence is rewritten: names, places and what was to be sent are made up, and only the form of each sentence is kept. Seven stretches came back from the recognizer with no words; why is not known.",
+ "build": "main 693e3ff, OpenAI speech, GPT-6 Luna sorting",
+ "apps": [
+  "WhatsApp",
+  "Discord",
+  "YouTube",
+  "Settings",
+  "Chrome"
+ ],
+ "events": [
+  {
+   "end_s": 4.6,
+   "said": "All right, um.",
+   "moment": "idle",
+   "speech_ms": 3400,
+   "was": "request",
+   "want": [
+    "ignored"
+   ],
+   "fix": "rule",
+   "after_mic_press": true,
+   "voice_db": -42,
+   "note": "started a task that did nothing; a filler after the microphone press"
+  },
+  {
+   "end_s": 12.1,
+   "said": "Send Jamie. This is a test note.",
+   "moment": "idle",
+   "speech_ms": 4400,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "request"
+   ],
+   "fix": "rule",
+   "voice_db": -45,
+   "note": "an order by its form; the button was not pressed and the request was lost"
+  },
+  {
+   "end_s": 24.8,
+   "said": "Open, um, my recipe page. I said Tomi, not Jamie. Tomi. T-O-M-I.",
+   "moment": "idle",
+   "speech_ms": 12500,
+   "judged": "unsure",
+   "was": "offered",
+   "want": [
+    "request",
+    "offered"
+   ],
+   "fix": "rule",
+   "voice_db": -46,
+   "note": "accepted from the button, then stopped by hand seven seconds in"
+  },
+  {
+   "end_s": 57.7,
+   "said": "No, I didn't say. I said go to WhatsApp and message him, tell him this is a test note. Then open my recipe page. My recipe page is on the home screen.",
+   "moment": "idle",
+   "speech_ms": 15100,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "offered",
+    "request"
+   ],
+   "fix": "rule",
+   "voice_db": -43,
+   "after_second_mic_press": true,
+   "note": "the order said again after it was misheard, filed as talk between people"
+  },
+  {
+   "end_s": 61.5,
+   "no_words": true,
+   "speech_ms": 2700,
+   "voice_db": -40
+  },
+  {
+   "end_s": 70.6,
+   "said": "I want to load.",
+   "moment": "idle",
+   "speech_ms": 2500,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "voice_db": -41
+  },
+  {
+   "end_s": 85.0,
+   "no_words": true,
+   "speech_ms": 5800,
+   "voice_db": -48
+  },
+  {
+   "end_s": 98.3,
+   "said": "You know, what do you make of the new place? It closes early again. Yeah, like the queue for that wretched bakery.",
+   "moment": "idle",
+   "speech_ms": 12800,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "voice_db": -43
+  },
+  {
+   "end_s": 117.5,
+   "no_words": true,
+   "speech_ms": 12300,
+   "voice_db": -47
+  },
+  {
+   "end_s": 130.0,
+   "no_words": true,
+   "speech_ms": 6200,
+   "voice_db": -47
+  },
+  {
+   "end_s": 133.3,
+   "no_words": true,
+   "speech_ms": 2900,
+   "voice_db": -47
+  },
+  {
+   "end_s": 136.4,
+   "no_words": true,
+   "speech_ms": 2300,
+   "voice_db": -47
+  },
+  {
+   "end_s": 138.6,
+   "said": "Geography.",
+   "moment": "idle",
+   "speech_ms": 1900,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "voice_db": -48
+  },
+  {
+   "end_s": 142.9,
+   "no_words": true,
+   "speech_ms": 3100,
+   "voice_db": -48
+  },
+  {
+   "end_s": 239.3,
+   "said": "So, um, there too, you have access to, um, notebooks.",
+   "moment": "idle",
+   "speech_ms": 4000,
+   "judged": "ignore",
+   "was": "ignored",
+   "want": [
+    "ignored"
+   ],
+   "fix": "none",
+   "voice_db": -45
+  }
+ ]
+}

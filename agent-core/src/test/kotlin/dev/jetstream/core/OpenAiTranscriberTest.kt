@@ -2,6 +2,7 @@ package dev.jetstream.core
 
 import dev.jetstream.core.agent.ModelException
 import dev.jetstream.core.openai.OpenAiTranscriber
+import dev.jetstream.core.voice.UtteranceCollector
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -10,6 +11,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.math.PI
+import kotlin.math.sin
 
 class OpenAiTranscriberTest {
     @Test
@@ -37,6 +40,30 @@ class OpenAiTranscriberTest {
             val transcriber = OpenAiTranscriber("key", url = server.url("/").toString(), http = OkHttpClient())
             val error = assertFailsWith<ModelException> { transcriber.transcribe(ShortArray(160), 16_000) }
             assertTrue("429" in error.message.orEmpty())
+        }
+    }
+
+    @Test
+    fun `quiet speech is raised to an ordinary level, loud speech and a knock are left alone`() {
+        fun tone(amplitude: Double) = ShortArray(32_000) { (amplitude * sin(it * 2 * PI * 220 / 16_000)).toInt().toShort() }
+        fun db(pcm: ShortArray) = UtteranceCollector.level(pcm)
+        val quiet = tone(200.0)
+        assertTrue(db(quiet) < -45)
+        val raised = OpenAiTranscriber.louder(quiet, 16_000)
+        assertTrue(db(raised) in -28f..-24f, "raised to ${db(raised)} dB")
+        val loud = tone(4_000.0)
+        assertTrue(OpenAiTranscriber.louder(loud, 16_000).contentEquals(loud))
+        val knocked = quiet.copyOf().also { it[100] = 30_000 }
+        assertTrue(db(OpenAiTranscriber.louder(knocked, 16_000)) > -28f, "one loud sample does not hold the rest down")
+    }
+
+    @Test
+    fun `asked without a language, none is named`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"text":""}"""))
+            val transcriber = OpenAiTranscriber("key", url = server.url("/").toString(), http = OkHttpClient())
+            assertEquals("", transcriber.transcribe(ShortArray(160), 16_000, language = null))
+            assertTrue("languages[]" !in server.takeRequest().body.readUtf8())
         }
     }
 
