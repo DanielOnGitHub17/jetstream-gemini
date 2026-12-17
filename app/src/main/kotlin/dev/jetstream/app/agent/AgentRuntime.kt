@@ -1176,6 +1176,7 @@ class AgentRuntime(
                         if (task?.isActive != true) warmUp()
                     },
                     onReady = { mutableState.update { it.copy(micLive = true) } },
+                    onSentence = { speechFinal(it) },
                     onPartial = ::speechPartial,
                 )
             } finally {

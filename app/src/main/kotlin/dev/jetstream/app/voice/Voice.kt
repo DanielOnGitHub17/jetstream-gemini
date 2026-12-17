@@ -75,11 +75,11 @@ class VoiceInput(
         private set
 
     /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
-    suspend fun listen(onBegin: () -> Unit = {}, onReady: () -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+    suspend fun listen(onBegin: () -> Unit = {}, onReady: () -> Unit = {}, onSentence: (String) -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
         languageUnavailable = false
         if (!available) return@withContext null
         cloud()?.takeIf { it.usable }?.let { ears ->
-            val heard = ears.listen(onBegin, onReady, onPartial)
+            val heard = ears.listen(onBegin, onReady, onPartial, onSentence)
             missedSpeech = heard.missedSpeech
             troubled = false
             if (!heard.failed) {
@@ -118,7 +118,7 @@ class VoiceInput(
     suspend fun listenContinuously(onBegin: () -> Unit, onPartial: (String) -> Unit, onFinal: (String) -> Unit) {
         val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable && !usingCloud
         if (!segmented) {
-            listen(onBegin, onPartial = onPartial)?.let(onFinal)
+            listen(onBegin, onSentence = onFinal, onPartial = onPartial)?.let(onFinal)
             return
         }
         val (last, error) = withContext(Dispatchers.Main) { listenOnce(onDevice = true, onBegin, onPartial, onSegment = onFinal) }

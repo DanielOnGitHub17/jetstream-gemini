@@ -126,6 +126,17 @@ class UtteranceCollector(
         return null
     }
 
+    /** Lets go of the first [samples] of the open stretch, whose words have been dealt with; the rest stays open. */
+    fun trim(samples: Int) {
+        if (!open) return
+        val all = joined()
+        val cut = samples.coerceIn(0, all.size)
+        taken.clear()
+        taken += all.copyOfRange(cut, all.size)
+        length = (all.size - cut) * 1000L / rate
+        markedAt = length
+    }
+
     /** Gives up the open stretch as no one speaking, and waits for a voice again. */
     fun drop() {
         taken.clear()

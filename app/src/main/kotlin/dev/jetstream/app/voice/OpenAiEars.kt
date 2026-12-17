@@ -46,7 +46,7 @@ class OpenAiEars(
 
     /** Listens for one utterance, however many pauses it has. Null text with nothing else set means nobody spoke. */
     @SuppressLint("MissingPermission")
-    suspend fun listen(onBegin: () -> Unit, onReady: () -> Unit, onPartial: (String) -> Unit): Heard = withContext(Dispatchers.IO) {
+    suspend fun listen(onBegin: () -> Unit, onReady: () -> Unit, onPartial: (String) -> Unit, onSentence: (String) -> Unit = {}): Heard = withContext(Dispatchers.IO) {
         val key = apiKey() ?: return@withContext Heard(null, failed = true)
         val transcriber = OpenAiTranscriber(key)
         val base = pauseMs().coerceAtLeast(SHORTEST_HOLD_MS)
@@ -63,6 +63,10 @@ class OpenAiEars(
         var ahead: Deferred<Result<String>>? = null
         var checking: Deferred<Unit>? = null
         var wordless = false
+        // Finished sentences found in sound that has not paused, with how much of the audio they cover, for the loop to hand on.
+        val finished = java.util.concurrent.atomic.AtomicReference<Triple<Int, Int, String>?>(null)
+        var passedOn = false
+        var stretch = 0
         var resumes = 0
         // The words as they stood at an earlier pause, and at a later one when sound went on and no word was added.
         var settled: String? = null
@@ -82,6 +86,16 @@ class OpenAiEars(
                     buffer.copyOf(read)
                 }
                 val event = collector.add(frame)
+                finished.getAndSet(null)?.takeIf { collector.isOpen && it.first == stretch }?.let { (_, samples, text) ->
+                    Log.i(TAG, "ears: talk with no pause; passing on what was said so far and listening on")
+                    collector.trim(samples)
+                    // Made of audio that included what was just passed on.
+                    ahead = null
+                    settled = null
+                    unchanged = null
+                    passedOn = true
+                    withContext(Dispatchers.Main) { onSentence(text) }
+                }
                 // Music in a lobby or a café goes on without a pause and holds no words: it is no one speaking.
                 if (wordless && collector.isOpen) {
                     Log.i(TAG, "ears: sound with no pause and no words in it; not a voice, listening again")
@@ -100,6 +114,7 @@ class OpenAiEars(
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
                     UtteranceCollector.Event.Began -> {
                         wordless = false
+                        stretch++
                         withContext(Dispatchers.Main) { onBegin() }
                     }
                     is UtteranceCollector.Event.Paused -> {
@@ -119,6 +134,7 @@ class OpenAiEars(
                         }
                     }
                     is UtteranceCollector.Event.GoingOn -> if (checking?.isActive != true) {
+                        val looked = stretch
                         // Not the whole utterance, so never used as its words: only to see whether any are still being added.
                         checking = CoroutineScope(coroutineContext).async {
                             runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
@@ -126,6 +142,11 @@ class OpenAiEars(
                                 val still = text.isNotBlank() && sameWords(text, settled)
                                 Log.i(TAG, "ears: sound for %.0f s with no pause; %s".format(event.pcm.size / RATE.toFloat(), when { text.isBlank() -> "no words in it"; still -> "no word added since the last look, taken as over"; else -> "words still coming" }))
                                 if (still) unchanged = text
+                                // People talking on without a break: a request among it is acted on now, not when the talk stops.
+                                if (!still && text.isNotBlank() && SENTENCE_END.containsMatchIn(text) && !PhraseEnd.looksCutOff(text)) {
+                                    finished.set(Triple(looked, event.pcm.size, text))
+                                    return@onSuccess
+                                }
                                 settled = text.takeIf { !PhraseEnd.looksCutOff(it) }
                                 if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
                             }
@@ -145,7 +166,7 @@ class OpenAiEars(
                             ?: withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words) } }
                         val seconds = event.pcm.size / RATE.toFloat()
                         val text = result?.getOrNull()?.let { first ->
-                            if (first.isNotBlank() || seconds < ASK_AGAIN_FROM_S) return@let first
+                            if (first.isNotBlank() || seconds < ASK_AGAIN_FROM_S || passedOn) return@let first
                             // Asked once more without naming the language, which the model may hold quiet speech against.
                             val again = withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words, language = null) } }?.getOrNull().orEmpty()
                             Log.i(TAG, "ears: no words for %.1f s of speech at voice %.0f dB; asked again, %s".format(seconds, collector.speakerDb, if (again.isBlank()) "still none" else "got words"))
@@ -161,7 +182,7 @@ class OpenAiEars(
                             "ears: %.1f s of speech, text %d ms after it was taken as over; went on %d times after a pause; voice %.0f dB, room %.0f dB, %d ms of quieter sound not counted"
                                 .format(seconds, SystemClock.elapsedRealtime() - ended, resumes, collector.speakerDb, collector.roomDb, collector.passedOverMs),
                         )
-                        return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank())
+                        return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank() && !passedOn)
                     }
                 }
             }
@@ -194,6 +215,7 @@ class OpenAiEars(
         const val QUIET_SESSION_MS = 30_000L
         const val ANSWER_WITHIN_MS = 6_000L
         const val ASK_AGAIN_FROM_S = 2.0f
+        val SENTENCE_END = Regex("[.?!][\"')\\]]*\\s*$")
         const val REST_MS = 60_000L
     }
 }
