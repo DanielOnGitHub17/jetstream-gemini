@@ -115,7 +115,13 @@ class OpenAiEars(
                         val result = ahead?.let { withTimeoutOrNull(ANSWER_WITHIN_MS) { it.await() } }?.takeIf { it.isSuccess }
                             ?: withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words) } }
                         val seconds = event.pcm.size / RATE.toFloat()
-                        val text = result?.getOrNull()
+                        val text = result?.getOrNull()?.let { first ->
+                            if (first.isNotBlank() || seconds < ASK_AGAIN_FROM_S) return@let first
+                            // Asked once more without naming the language, which the model may hold quiet speech against.
+                            val again = withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words, language = null) } }?.getOrNull().orEmpty()
+                            Log.i(TAG, "ears: no words for %.1f s of speech at voice %.0f dB; asked again, %s".format(seconds, collector.speakerDb, if (again.isBlank()) "still none" else "got words"))
+                            again
+                        }
                         if (text == null) {
                             restUntil = SystemClock.elapsedRealtime() + REST_MS
                             Log.w(TAG, "ears: OpenAI gave no text for %.1f s of speech (%s); on-device for a while".format(seconds, result?.exceptionOrNull()?.message ?: "too slow"))
@@ -157,6 +163,7 @@ class OpenAiEars(
         const val CUT_SHORT_EXTRA_MS = 1_500L
         const val QUIET_SESSION_MS = 30_000L
         const val ANSWER_WITHIN_MS = 6_000L
+        const val ASK_AGAIN_FROM_S = 2.0f
         const val REST_MS = 60_000L
     }
 }

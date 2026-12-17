@@ -52,6 +52,48 @@ class AttentionTest {
         hear(Utterance(text, voice = { voice })) { moment }
 
     @Test
+    fun `an order the judge doubts is started, one it calls talk is offered when it names an app, and talk shaped like neither is left alone`() = runTest {
+        val apps = listOf("WhatsApp", "Maps")
+        val doubted = "Send Ade. This is a test."
+        assertEquals(Hearing.Start(doubted, doubted = true), attention(Judge(doubted to SpeechKind.UNSURE), apps).hear(doubted, Moment.Idle))
+        val again = "No, I said go to WhatsApp and message him, then open my page."
+        assertEquals(Hearing.Offer(again), attention(Judge(again to SpeechKind.IGNORE), apps).hear(again, Moment.Idle))
+        for (talk in listOf("send me the photos when you get home", "call your mum back", "he told me to open the window", "we went to WhatsApp for that", "play outside until dinner is ready")) {
+            assertEquals(Hearing.Ignore, attention(Judge(talk to SpeechKind.IGNORE), apps).hear(talk, Moment.Idle), talk)
+            assertEquals(Hearing.Offer(talk), attention(Judge(talk to SpeechKind.UNSURE), apps).hear(talk, Moment.Idle), talk)
+        }
+        // With no answer from the judge the form alone starts nothing, and nor does another person's voice.
+        assertEquals(Hearing.Offer(doubted), attention(null, apps).hear(doubted, Moment.Idle))
+        assertEquals(Hearing.Offer(doubted), attention(Judge(doubted to SpeechKind.UNSURE), apps).hear(doubted, Moment.Idle, VoiceMatch.DIFFERENT))
+    }
+
+    @Test
+    fun `a long sentence begun soon after the microphone press is for JetStream, one begun later is judged`() = runTest {
+        val again = "No, I said go to WhatsApp and message him, then open my page."
+        val attention = attention(Judge(again to SpeechKind.IGNORE), listOf("WhatsApp"))
+        attention.tapped()
+        delay(2_000)
+        attention.speechBegan()
+        delay(Attention.AFTER_TAP_MS + 15_000)
+        assertEquals(Hearing.Start(again), attention.hear(again, Moment.Idle))
+        val late = attention(Judge(again to SpeechKind.IGNORE), listOf("WhatsApp"))
+        late.tapped()
+        delay(Attention.AFTER_TAP_MS + 1_000)
+        late.speechBegan()
+        delay(15_000)
+        assertEquals(Hearing.Offer(again), late.hear(again, Moment.Idle))
+    }
+
+    @Test
+    fun `gathering one's thoughts after the microphone press starts nothing`() = runTest {
+        for (filler in listOf("All right, um.", "okay so", "um, well")) {
+            val attention = attention()
+            attention.tapped()
+            assertEquals(Hearing.Ignore, attention.hear(filler, Moment.Idle), filler)
+        }
+    }
+
+    @Test
     fun `side talk while idle starts nothing`() = runTest {
         val talk = listOf(
             "I should really turn on dark mode at some point", "did you feed the dog", "and now the weather for the weekend", "where did I put my keys",

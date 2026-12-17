@@ -32,10 +32,10 @@ class SessionReplayTest {
         else -> Moment.Idle
     }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.replay(row: JsonNode): String {
+    private suspend fun kotlinx.coroutines.test.TestScope.replay(row: JsonNode, apps: List<String> = emptyList()): String {
         val judged = row.path("judged").takeIf { it.isTextual }?.asText()
         val judge = UtteranceJudge { _, _ -> Verdict(SpeechKind.valueOf((judged ?: "unsure").uppercase()), source = "judge") }
-        val attention = Attention({ Triage(judge) }, clock = { currentTime })
+        val attention = Attention({ Triage(judge) }, { apps }, clock = { currentTime })
         val hearing = attention.hear(Utterance(row.path("said").asText(), vouched = row.path("after_mic_press").asBoolean())) { moment(row.path("moment").asText()) }
         return hearing.label
     }
@@ -55,9 +55,21 @@ class SessionReplayTest {
     fun `nothing that was handled rightly in the session is handled differently now`() = runTest {
         val changed = phrases.filter { it.path("fix").asText() == "none" && it.path("moment").asText() != "speaking" }.mapNotNull { row ->
             val got = LABELS[replay(row)]
-            "\"${row.path("said").asText()}\" was ${row.path("was").asText()}, is $got".takeIf { got != row.path("was").asText() }
+            // An order the judge was unsure of was offered then and is started now; the row says which of the two it allows.
+            "\"${row.path("said").asText()}\" was ${row.path("was").asText()}, is $got".takeIf { got != row.path("was").asText() && got !in row.path("want").map { it.asText() } }
         }
         assertEquals(emptyList(), changed)
+    }
+
+    @Test
+    fun `in the quiet-room session the orders are acted on or offered, the filler starts nothing, and the talk is still ignored`() = runTest {
+        val session = ObjectMapper().readTree(File("../scripts/sessions/2026-12-17.json"))
+        val apps = session.path("apps").map { it.asText() }
+        val rows = session.path("events").filter { it.has("said") }
+        val got = rows.map { LABELS[replay(it, apps)] }
+        assertEquals(listOf("ignored", "request", "request", "offered", "ignored", "ignored", "ignored", "ignored"), got)
+        assertEquals(emptyList(), rows.zip(got).filter { (row, label) -> label !in row.path("want").map { it.asText() } }.map { it.first.path("said").asText() })
+        assertEquals(7, session.path("events").count { it.path("no_words").asBoolean() })
     }
 
     @Test
