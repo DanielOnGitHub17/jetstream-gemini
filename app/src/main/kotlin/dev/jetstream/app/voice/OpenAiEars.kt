@@ -61,6 +61,7 @@ class OpenAiEars(
         if (recorder == null && feed.isEmpty()) return@withContext Heard(null, failed = true)
         val words = keywords()
         var ahead: Deferred<Result<String>>? = null
+        var checking: Deferred<Unit>? = null
         var resumes = 0
         // The words as they stood at an earlier pause, and at a later one when sound went on and no word was added.
         var settled: String? = null
@@ -103,6 +104,19 @@ class OpenAiEars(
                             }
                         }
                     }
+                    is UtteranceCollector.Event.GoingOn -> if (checking?.isActive != true) {
+                        // Not the whole utterance, so never used as its words: only to see whether any are still being added.
+                        checking = CoroutineScope(coroutineContext).async {
+                            runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
+                                val still = text.isNotBlank() && sameWords(text, settled)
+                                Log.i(TAG, "ears: sound for %.0f s with no pause; %s".format(event.pcm.size / RATE.toFloat(), if (still) "no word added since the last look, taken as over" else "words still coming"))
+                                if (still) unchanged = text
+                                settled = text.takeIf { !PhraseEnd.looksCutOff(it) }
+                                if (text.isNotBlank()) withContext(Dispatchers.Main) { onPartial(text) }
+                            }
+                            Unit
+                        }
+                    }
                     UtteranceCollector.Event.Resumed -> {
                         resumes++
                         // The request at the pause is left to finish: its words are what the next pause is compared with.
@@ -143,6 +157,7 @@ class OpenAiEars(
             throw e
         } finally {
             ahead?.cancel()
+            checking?.cancel()
             runCatching { recorder?.stop() }
             recorder?.release()
         }

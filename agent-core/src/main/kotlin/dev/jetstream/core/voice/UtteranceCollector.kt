@@ -17,6 +17,8 @@ class UtteranceCollector(
     private val preRollMs: Long = 300,
     private val openAfterMs: Long = 100,
     private val longestMs: Long = 30_000,
+    /** Sound without a pause for this long is worth transcribing, to find out whether words are still being added. */
+    private val checkEveryMs: Long = 5_000,
 ) {
     sealed interface Event {
         data object Began : Event
@@ -26,6 +28,10 @@ class UtteranceCollector(
 
         /** They went on after a pause; what was made of the audio so far is out of date. */
         data object Resumed : Event
+
+        /** Sound has gone on for [checkEveryMs] with no pause in it: [pcm] is everything so far. A steady noise near the voice looks like this too. */
+        class GoingOn(val pcm: ShortArray) : Event
+
         class Ended(val pcm: ShortArray) : Event
     }
 
@@ -43,6 +49,7 @@ class UtteranceCollector(
     private var openingFrames = 0
     private var nearRun = 0L
     private var passedOver = 0L
+    private var markedAt = 0L
 
     /** The level of the voice that opened the utterance, in decibels below full scale, followed as it rises and falls. */
     val speakerDb: Float get() = speaker
@@ -85,6 +92,7 @@ class UtteranceCollector(
             length = taken.sumOf { it.size } * 1000L / rate
             silence = 0
             paused = false
+            markedAt = length
             return Event.Began
         }
         taken += frame
@@ -98,9 +106,10 @@ class UtteranceCollector(
             silence = 0
             if (paused) {
                 paused = false
+                markedAt = length
                 return Event.Resumed
             }
-            if (length < longestMs) return null
+            if (length < longestMs) return if (length - markedAt >= checkEveryMs) goingOn() else null
         } else silence += ms
         if (silence >= holdMs || length >= longestMs) {
             val pcm = joined()
@@ -113,7 +122,13 @@ class UtteranceCollector(
             paused = true
             return Event.Paused(joined())
         }
+        if (!paused && length - markedAt >= checkEveryMs) return goingOn()
         return null
+    }
+
+    private fun goingOn(): Event {
+        markedAt = length
+        return Event.GoingOn(joined())
     }
 
     private fun joined(): ShortArray {

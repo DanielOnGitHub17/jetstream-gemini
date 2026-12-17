@@ -17,6 +17,9 @@ class UtteranceCollectorTest {
 
     private fun run(collector: UtteranceCollector, vararg audio: List<ShortArray>): List<Event> = audio.flatMap { it }.mapNotNull(collector::add)
 
+    /** The opening, pauses and end, without the looks taken during long unbroken sound. */
+    private fun List<Event>.shape() = filter { it !is Event.GoingOn }
+
     private fun Event.ms() = when (this) {
         is Event.Ended -> pcm.size * 1000 / rate
         is Event.Paused -> pcm.size * 1000 / rate
@@ -34,9 +37,19 @@ class UtteranceCollectorTest {
     @Test
     fun `a pause inside a sentence does not end it, however long the sentence runs`() {
         // The shape of a real sentence that the recognizer cut in two: 4.5 s, a 1.6 s pause, then 7 s more.
-        val events = run(UtteranceCollector(rate, holdMs = 2500), room(500), voice(4500), room(1600), voice(7000), room(3000))
+        val events = run(UtteranceCollector(rate, holdMs = 2500), room(500), voice(4500), room(1600), voice(7000), room(3000)).shape()
         assertEquals(listOf("Began", "Paused", "Resumed", "Paused", "Ended"), events.map { it::class.simpleName })
         assertTrue(events.last().ms() >= 4500 + 1600 + 7000)
+    }
+
+    @Test
+    fun `sound that goes on with no pause is offered for a look every five seconds, and a pause starts the count again`() {
+        // The shape of a real answer in a quiet room that stayed open for thirty seconds: a voice, then a steady sound close to its level.
+        val events = run(UtteranceCollector(rate, holdMs = 1500), room(500), voice(3000), sound(9000, 4000))
+        assertEquals(listOf("Began", "GoingOn", "GoingOn"), events.map { it::class.simpleName })
+        assertEquals(listOf(5400, 10400), events.filterIsInstance<Event.GoingOn>().map { it.pcm.size * 1000 / rate })
+        val paused = run(UtteranceCollector(rate, holdMs = 1500), room(500), voice(4000), room(800), voice(4000))
+        assertEquals(listOf("Began", "Paused", "Resumed"), paused.map { it::class.simpleName })
     }
 
     private fun sound(ms: Int, amplitude: Int, hz: Int = 330) =
@@ -47,7 +60,7 @@ class UtteranceCollectorTest {
         // The shape of a real request in a loud room: five seconds of speech, then quieter sound coming and going for twenty more.
         val others = (1..8).flatMap { sound(2000, 1200) + room(400) }
         val collector = UtteranceCollector(rate, holdMs = 1500)
-        val events = run(collector, room(500), voice(5000), others)
+        val events = run(collector, room(500), voice(5000), others).shape()
         // What goes on after the sentence has closed is sound like any other, and may open a stretch of its own.
         assertEquals(listOf("Began", "Paused", "Ended"), events.take(3).map { it::class.simpleName })
         assertEquals(300 + 5000 + 1500, events[2].ms())
