@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.abs
 
 sealed interface AgentOutcome {
     data class Completed(val text: String) : AgentOutcome
@@ -112,6 +113,8 @@ class AgentLoop(
 
     private var prepared: Prepared? = null
     private var lastSeen: Seen? = null
+    private var touchedByPosition = false
+    private var tapsInVain = 0
 
     /** True once a reply was thrown away after the model had given it and could not be taken back: the conversation then holds a request nobody made. */
     var spoiled = false
@@ -602,6 +605,7 @@ class AgentLoop(
                     ToolOutcome("The action failed: ${e.message ?: e.javaClass.simpleName}", isError = true)
                 }
                 following { it.acted(call, action, outcome, watched, aimed) }
+                if (!outcome.isError && (action is AgentAction.Tap || action is AgentAction.DoubleTap || action is AgentAction.LongPress)) touchedByPosition = true
                 outcome
             }
         }
@@ -640,13 +644,24 @@ class AgentLoop(
         val elements = device.uiTree()
         onEvent(AgentEvent.Observed(shot.imageSize, shot.displaySize, elements.size, pkg))
         val seen = Seen(pkg, elements, shot)
+        val inVain = touchedByPosition && lastSeen?.let { sameScreen(it, seen) } == true
+        touchedByPosition = false
+        tapsInVain = if (inVain) tapsInVain + 1 else 0
         lastSeen = seen
         following { it.looked(seen) }
         return listOf(
             Part.Image(shot.jpeg),
             Part.Text(header + "\n" + ElementFormatter.format(elements, current, config.maxElements), passing = true),
-        )
+        ) + listOfNotNull(tapsInVain.takeIf { it > 0 }?.let { Part.Text(inVainNote(it)) })
     }
+
+    /** Some menus take no touch from outside the app, and "Done." alone would have the model tap the same place over and over. */
+    private fun inVainNote(times: Int) = (if (times == 1) "The last tap changed nothing on the screen." else "The last $times taps changed nothing on the screen.") +
+        " Do not tap the same place again: tap the item by its text, go back and reach it another way, or ask the user."
+
+    private fun sameScreen(before: Seen, after: Seen): Boolean =
+        before.app == after.app && ScreenFinder.signature(before.elements) == ScreenFinder.signature(after.elements) &&
+            abs(before.shot.jpeg.size - after.shot.jpeg.size) <= before.shot.jpeg.size / SAME_PICTURE_WITHIN
 
     private fun drainInjected(): List<Part> = buildList {
         urgent = false
@@ -662,6 +677,9 @@ class AgentLoop(
 
     companion object {
         private const val BETWEEN_TOOLS_QUIET_MS = 120L
+
+        /** A screenshot whose size moved by less than this fraction shows the same screen, give or take the clock. */
+        private const val SAME_PICTURE_WITHIN = 300
         private const val BETWEEN_TOOLS_MAX_MS = 400L
         private val SELF_CONFIRMING = setOf(
             ToolCatalog.OPEN_APP, ToolCatalog.OPEN_SETTINGS, ToolCatalog.SET_TOGGLE, ToolCatalog.SET_TIMER,

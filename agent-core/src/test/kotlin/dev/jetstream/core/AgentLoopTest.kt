@@ -12,6 +12,8 @@ import dev.jetstream.core.agent.Part
 import dev.jetstream.core.agent.ScriptedModelSession
 import dev.jetstream.core.agent.StopKind
 import dev.jetstream.core.agent.UserTurn
+import dev.jetstream.core.gesture.Bounds
+import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.tools.ToolCall
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,6 +69,16 @@ class AgentLoopTest {
         assertTrue(results.toolResults[1].parts.any { it is Part.Image })
         assertEquals(2, device.screenshots)
         assertEquals(2, events.count { it is AgentEvent.ToolFinished })
+    }
+
+    @Test
+    fun `taps that change nothing on the screen are pointed out, and one that does change it is not`() = runTest {
+        val session = ScriptedModelSession(listOf(tools(tap("a")), tools(tap("b")), tools(tap("c")), done("Gave up.")))
+        var taps = 0
+        device.onDispatch = { if (++taps == 3) device.elements = listOf(UiElement("text", "Inbox", Bounds(0f, 0f, 100f, 50f))) }
+        AgentLoop(device, session).run("switch the account")
+        fun noted(turn: UserTurn) = (turn.parts + turn.toolResults.flatMap { it.parts }).filterIsInstance<Part.Text>().map { it.text }.firstOrNull { "changed nothing" in it }
+        assertEquals(listOf(null, "The last tap changed nothing", "The last 2 taps changed nothing", null), session.received.map { noted(it)?.substringBefore(" on the screen") })
     }
 
     @Test
