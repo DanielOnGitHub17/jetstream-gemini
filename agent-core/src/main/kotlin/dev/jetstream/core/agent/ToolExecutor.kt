@@ -251,7 +251,8 @@ class ToolExecutor(
         try {
             var waited = 0L
             while (waited < HAND_OFF_MS) {
-                if (check.changed(before, HAND_OFF_POLL_MS) == true) {
+                // The ring drawn round the spot is in every picture, and apps report updates of their own while a person reads.
+                if (check.changed(before, HAND_OFF_POLL_MS, reportsCount = false) == true) {
                     return ToolOutcome("The user tapped \"$label\" and the screen changed. Look at it and carry on.", unrepeatable = "the user tapped for it")
                 }
                 waited += HAND_OFF_POLL_MS

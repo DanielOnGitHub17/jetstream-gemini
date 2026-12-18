@@ -35,6 +35,15 @@ class BargeInTest {
     }
 
     @Test
+    fun `a stop in the middle of a sentence passed on from a song is found, even if the song's lines are in it`() {
+        now = 0
+        assertFalse(bargeIn.lyric("Dancing all night under the city lights, we keep on moving till the morning light."))
+        now = 20_000
+        assertEquals(Call.Stop, bargeIn.commandIn("Dancing all night under the city lights. Stop, stop it now. We keep on moving till the morning light."))
+        assertEquals(null, bargeIn.commandIn("Paper boats are sailing down the river."))
+    }
+
+    @Test
     fun `a protest pauses, and the overlapping look at the same seconds says the same`() {
         assertEquals(Call.Pause, at(0.0, "it's such a fine and natural sight. No no no."))
         assertEquals(Call.Pause, at(1.5, "no no no"))

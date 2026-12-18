@@ -135,4 +135,14 @@ class UtteranceCollectorTest {
         assertEquals(null, collector.takeSurge(), "taken once")
         assertEquals(samples, collector.tail(samples * 1000L / rate).size)
     }
+
+    @Test
+    fun `a second voice that rises before the first was looked at is taken in the same look`() {
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        val loudVoice = List(30) { n -> ShortArray(frame) { i -> (12000 * sin(2 * PI * 180 * (n * frame + i) / rate)).toInt().toShort() } }
+        run(collector, room(500), sound(3000, 1500), loudVoice, sound(400, 1500))
+        run(collector, loudVoice, sound(400, 1500))
+        val samples = collector.takeSurge()!!
+        assertTrue(samples >= 2000 * rate / 1000, "both voices and the music between: $samples samples")
+    }
 }

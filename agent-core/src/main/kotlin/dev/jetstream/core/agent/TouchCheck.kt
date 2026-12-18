@@ -23,24 +23,33 @@ class TouchCheck(private val device: DeviceController) {
 
     /**
      * True once the screen has changed since [before], false when it stayed the same for [waitMs], and null when this
-     * device gives nothing to tell by: no change reports and no picture to compare with.
+     * device gives nothing to tell by: no change reports and no picture to compare with. With [reportsCount] false a
+     * change report alone is not enough, which is for waits long enough that an app's own updates would come in.
      */
-    suspend fun changed(before: ScreenBefore, waitMs: Long = WAIT_MS): Boolean? {
+    suspend fun changed(before: ScreenBefore, waitMs: Long = WAIT_MS, reportsCount: Boolean = true): Boolean? {
         if (before.signature == null) return null
         if (before.picture == null && before.changes < 0) {
             device.awaitIdle(POLL_MS, waitMs)
             return if (listChanged(before)) true else null
         }
+        // Reading the element list can take most of a second on a busy screen, so it is read only when the system
+        // reports a change, and the time it takes counts against the wait.
+        var seen = Long.MIN_VALUE
         var waited = 0L
         while (true) {
-            if (listChanged(before)) return true
-            // Without a picture, an app's own report of a change is the best sign left; with one, the picture is surer.
-            if (before.picture == null && before.changes >= 0 && device.screenChanges() > before.changes) return true
+            val reports = device.screenChanges()
+            if (before.changes < 0 || reports != seen || waited >= waitMs) {
+                seen = reports
+                val started = System.nanoTime()
+                if (listChanged(before)) return true
+                waited += (System.nanoTime() - started) / 1_000_000
+            }
+            if (reportsCount && before.picture == null && before.changes >= 0 && reports > before.changes) return true
             if (waited >= waitMs) break
             delay(POLL_MS)
             waited += POLL_MS
         }
-        val picture = before.picture ?: return false
+        val picture = before.picture ?: return if (reportsCount) false else null
         val now = try {
             device.screenshot(picture.imageSize, JPEG_QUALITY)
         } catch (e: kotlinx.coroutines.CancellationException) {
