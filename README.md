@@ -40,7 +40,9 @@ Then tap **Ask JetStream** in the voice bar (or type in the app, or use the Quic
 
 Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
 
-<img src="docs/media/demo-search.gif" width="300" alt="The scripted search demo on a Pixel 8 emulator: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working">
+| Phone (Pixel 8 emulator, light theme) | Tablet (Pixel Tablet emulator, dark theme) |
+| --- | --- |
+| <img src="docs/media/demo-search.gif" width="240" alt="The scripted search demo on a phone emulator: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working"> | <img src="docs/media/demo-search-tablet.gif" width="560" alt="The same scripted search demo on a tablet emulator in landscape and dark theme"> |
 
 ## Using it
 
