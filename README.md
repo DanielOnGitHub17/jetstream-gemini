@@ -103,11 +103,11 @@ Choose a provider in the setup checklist or under **Settings > Provider**. Each 
 
 ### Recommended models
 
-Best first, for speed and getting the task done. Numbers are from the four-task benchmark on an emulator (dark theme, a Settings search, Do Not Disturb, a timer); [docs/performance.md](docs/performance.md#models) has the runs.
+Best first, for speed and getting the task done. Numbers are from the four-task benchmark on an emulator (dark theme, a Settings search, Do Not Disturb, a timer), three runs each where it says 12; [docs/performance.md](docs/performance.md#models) has the runs. Terra with Priority was timed on today's build, the others on earlier builds, so totals are close but not exactly comparable.
 
 | # | Model | Tasks finished | Time for the 4 tasks | Cost for the 4 tasks | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **GPT-6.1 Terra, Priority replies on** | 12 of 12 without Priority | not yet timed on the 4 tasks; the quickest replies measured, first byte about 0.6 s a step | about $0.05 plus OpenAI's Priority price | Recommended. Pick OpenAI and turn on Priority replies in Settings. |
+| 1 | **GPT-6.1 Terra, Priority replies on** | 12 of 12 | 58 s (most of it Do Not Disturb, 15 to 53 s); the quickest replies measured, 0.9 s each | about $0.04 (app estimate) | Recommended. Pick OpenAI and turn on Priority replies in Settings. |
 | 2 | Claude Fable 5.2, fast mode | 4 of 4 | 42 s | $0.57 | The "Fastest" preset. |
 | 3 | Claude Fable 5.2 | 12 of 12 | 46 to 52 s | about $0.35 | The app's default. |
 | 4 | GPT-6.1 Terra | 12 of 12 | 60 s | $0.05 | Same as 1 without the priority tier. |
