@@ -146,7 +146,8 @@ class ToolExecutorTest {
     fun `keys map to global actions`() = runTest {
         Key.entries.forEach { executor.execute(AgentAction.PressKey(it), mapper) }
         assertEquals(
-            listOf("global:BACK", "global:HOME", "global:RECENTS", "global:NOTIFICATIONS", "global:QUICK_SETTINGS", "enter"),
+            listOf("global:BACK", "global:HOME", "global:RECENTS", "global:NOTIFICATIONS", "global:QUICK_SETTINGS", "enter",
+                "global:DPAD_UP", "global:DPAD_DOWN", "global:DPAD_LEFT", "global:DPAD_RIGHT", "global:DPAD_CENTER"),
             device.log,
         )
     }

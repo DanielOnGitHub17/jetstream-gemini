@@ -64,6 +64,7 @@ class ToolInputParser(private val image: Size) {
             ToolCatalog.WAIT -> AgentAction.Wait(input.long("ms", 100, 10_000))
             ToolCatalog.SCREENSHOT -> AgentAction.TakeScreenshot
             ToolCatalog.ASK_USER -> AgentAction.AskUser(input.string("question", 500))
+            ToolCatalog.ASK_USER_TO_TAP -> AgentAction.AskUserToTap(input.string("label", MAX_LABEL), input.optionalPoint("x", "y"))
             ToolCatalog.UPDATE_PLAN -> AgentAction.UpdatePlan(planItems(input.list("items", 1, ToolCatalog.MAX_PLAN_ITEMS)))
             ToolCatalog.TAP_TEXT -> AgentAction.TapText(input.string("text", MAX_LABEL), input.long("nth", 1, 20).toInt())
             ToolCatalog.SET_TOGGLE -> AgentAction.SetToggle(input.string("label", MAX_LABEL), input.boolean("on"))
@@ -193,6 +194,16 @@ class ToolInputParser(private val image: Size) {
                 )
             }
             return ImagePoint(x, y)
+        }
+
+        /** Both coordinates, or neither: left out or negative. */
+        fun optionalPoint(xName: String, yName: String): ImagePoint? {
+            seen += xName
+            seen += yName
+            val x = map[xName] as? Number
+            val y = map[yName] as? Number
+            if ((x == null || x.toDouble() < 0) && (y == null || y.toDouble() < 0)) return null
+            return point(xName, yName)
         }
 
         fun distance(name: String): Double {

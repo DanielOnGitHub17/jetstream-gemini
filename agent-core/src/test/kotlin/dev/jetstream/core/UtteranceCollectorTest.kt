@@ -121,4 +121,18 @@ class UtteranceCollectorTest {
         val endless = run(UtteranceCollector(rate, holdMs = 1000, longestMs = 5000), voice(9000))
         assertEquals(listOf("Began", "Ended"), endless.take(2).map { it::class.simpleName })
     }
+
+    @Test
+    fun `a voice that rises over music is handed out once, with a moment before it, and steady music gives none`() {
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        val loudVoice = List(30) { n -> ShortArray(frame) { i -> (12000 * sin(2 * PI * 180 * (n * frame + i) / rate)).toInt().toShort() } }
+        run(collector, room(500), sound(3000, 1500))
+        assertEquals(null, collector.takeSurge(), "music alone")
+        run(collector, loudVoice, sound(400, 1500))
+        val samples = collector.takeSurge()!!
+        // The 600 ms of voice and the 300 ms before it, give or take how long it took to rise and to let up.
+        assertTrue(samples in (800 * rate / 1000)..(1300 * rate / 1000), "$samples samples")
+        assertEquals(null, collector.takeSurge(), "taken once")
+        assertEquals(samples, collector.tail(samples * 1000L / rate).size)
+    }
 }

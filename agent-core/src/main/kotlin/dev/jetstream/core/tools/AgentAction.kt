@@ -10,7 +10,7 @@ import dev.jetstream.core.device.SystemSetting
 /** A tool call exactly as the model produced it. Input values are untrusted until parsed. */
 data class ToolCall(val id: String, val name: String, val input: Map<String, Any?>)
 
-enum class Key { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, ENTER }
+enum class Key { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, ENTER, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_CENTER }
 
 data class ImagePoint(val x: Double, val y: Double)
 
@@ -31,6 +31,9 @@ sealed interface AgentAction {
     data class Wait(val ms: Long) : AgentAction
     data object TakeScreenshot : AgentAction
     data class AskUser(val question: String) : AgentAction
+
+    /** The user is asked to tap [label] themselves, at [at] when known, and the task waits until the screen changes. */
+    data class AskUserToTap(val label: String, val at: ImagePoint?) : AgentAction
     data class UpdatePlan(val items: List<PlanItem>) : AgentAction
     data class TapText(val text: String, val nth: Int) : AgentAction
     data class SetToggle(val label: String, val on: Boolean) : AgentAction

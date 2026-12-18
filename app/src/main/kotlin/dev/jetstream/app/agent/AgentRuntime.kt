@@ -32,6 +32,7 @@ import dev.jetstream.core.agent.Provider
 import dev.jetstream.core.openai.OpenAiModelSession
 import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.attention.Attention
+import dev.jetstream.core.attention.BargeIn
 import dev.jetstream.core.attention.Hearing
 import dev.jetstream.core.attention.Moment
 import dev.jetstream.core.attention.Utterance
@@ -425,13 +426,44 @@ class AgentRuntime(
         if (task?.isActive == true) running?.userSpeaking(true)
         // Most of what an open microphone hears is nobody's business, so the words are shown only to someone who asked for text.
         if (text.isNotBlank() && settings.settings.value.showText) showSpeech(text)
+        // Words so far, at a pause: a stop among the newest of them need not wait for the sentence to be over.
+        if (text.isNotBlank()) quickHeard(text, rose = false)
+    }
+
+    /** Remembers what music and talk around a task have been saying, and catches a stop or a correction said over them. */
+    private val bargeIn = BargeIn()
+
+    /** The latest seconds of unbroken sound during a task, [rose] when a voice came in over it. The task never waits for this. */
+    fun quickHeard(text: String, rose: Boolean) {
+        if (task?.isActive != true) return
+        val heardAt = SystemClock.elapsedRealtime()
+        val words = if (BuildConfig.DEBUG) "\"${text.takeLast(HEARD_SHOWN)}\"" else "${text.split(' ').size} words"
+        when (val call = bargeIn.judge(text, rose)) {
+            BargeIn.Call.Stop -> {
+                Log.i(TAG, "barge-in: stop heard in the latest seconds${if (rose) " (a voice rose)" else ""}: $words")
+                attention.stopped()
+                stop(endVoice = false)
+                resumeListening()
+            }
+            BargeIn.Call.Pause -> {
+                Log.i(TAG, "barge-in: protest heard in the latest seconds, pausing: $words")
+                running?.pause()
+            }
+            is BargeIn.Call.Check -> {
+                Log.i(TAG, "barge-in: a voice rose over the sound; sorting its words: ${if (BuildConfig.DEBUG) "\"${call.words}\"" else "${call.words.split(' ').size} words"}")
+                scope.launch {
+                    hear(Utterance(call.words, voice = voice.since(heardAt - QUICK_LOOKBACK_MS)), unsure = true)
+                }
+            }
+            BargeIn.Call.Nothing -> Unit
+        }
     }
 
     /**
      * A finished utterance, or null when the recognizer gave up without one. [vouched] when GPT-Live took it for a request.
      * [match] stands in for the voice check when the words did not come through the microphone.
      */
-    fun speechFinal(text: String?, vouched: Boolean = false, match: VoiceMatch? = null) {
+    fun speechFinal(text: String?, vouched: Boolean = false, match: VoiceMatch? = null, amid: Boolean = false) {
         val said = text?.trim().orEmpty()
         val agent = running
         if (said.isEmpty()) {
@@ -452,14 +484,14 @@ class AgentRuntime(
             val wait = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 delay(PhraseEnd.JOIN_WITHIN_MS)
                 val mine = synchronized(halfLock) { half?.takeIf { it.said == whole }?.also { half = null } } ?: return@launch
-                deliver(mine.said, vouched, match, mine.since, doubtful = true)
+                deliver(mine.said, vouched, match, mine.since, doubtful = true, amid = amid)
             }
             synchronized(halfLock) { half = Half(whole, began, wait) }
             wait.start()
             return
         }
         if (first != null) Log.i(TAG, "voice: joined with the phrase before it")
-        deliver(whole, vouched, match, began, doubtful = first != null)
+        deliver(whole, vouched, match, began, doubtful = first != null, amid = amid)
     }
 
     private class Half(val said: String, val since: Long, val wait: Job)
@@ -468,15 +500,23 @@ class AgentRuntime(
     private var half: Half? = null
 
     /** [doubtful] when the words were pieced together or cut short, on top of what the recognizer says about them. */
-    private fun deliver(said: String, vouched: Boolean, match: VoiceMatch?, since: Long, doubtful: Boolean = false) {
+    private fun deliver(heardText: String, vouched: Boolean, match: VoiceMatch?, since: Long, doubtful: Boolean = false, amid: Boolean = false) {
         val agent = running
+        // Words already acted on while the sound went on are not acted on again; a line the song has sung before is not an order.
+        val said = bargeIn.unacted(heardText)
+        val lyric = task?.isActive == true && amid && said.isNotBlank() && bargeIn.lyric(said)
+        if (said.isBlank() || lyric) {
+            Log.i(TAG, "heard: ignored (${if (lyric) "a line heard earlier in the same sound: lyrics" else "already acted on while it was said"})")
+            agent?.userSpeaking(false)
+            return
+        }
         val heard = voiceIn.lastHeard?.takeIf { said.endsWith(it.text.trim()) }
         val unsure = doubtful || heard?.draft == true || (heard?.confidence ?: 1f) < UNSURE_BELOW
         val whose = if (match != null) suspend { match } else voice.since(since)
         scope.launch {
             try {
                 val readings = voiceIn.lastHeard?.takeIf { said.endsWith(it.text.trim()) }?.alternatives.orEmpty()
-                hear(Utterance(said, vouched, readings, whose), unsure)
+                hear(Utterance(said, vouched, readings, whose, amidSound = amid), unsure)
             } finally {
                 // Last, because releasing the hold can run the loop on the spot, and it must find what was said waiting.
                 agent?.userSpeaking(false)
@@ -763,7 +803,12 @@ class AgentRuntime(
                     voice.open()
                     refreshSpeechHints()
                     coroutineScope {
-                        val session = launch { voiceIn.listenContinuously(::speechBegan, ::speechPartial) { speechFinal(it) } }
+                        val session = launch {
+                            voiceIn.listenContinuously(
+                                ::speechBegan, ::speechPartial,
+                                quickLooks = { task?.isActive == true }, onQuick = ::quickHeard, onSentence = { speechFinal(it, amid = true) },
+                            ) { speechFinal(it, amid = voiceIn.lastAmid) }
+                        }
                         val guard = launch {
                             speakingAloud.first { it }
                             session.cancel()
@@ -994,6 +1039,11 @@ class AgentRuntime(
                 heardAt.takeIf { it != 0L }?.let { Log.i(TAG, "voice: final transcript to first action ${toolStartedAt - it} ms") }
                 heardAt = 0
                 mutableState.update { it.copy(phase = Phase.ACTING, status = describe(event.call)) }
+                if (event.call.name == ToolCatalog.ASK_USER_TO_TAP) {
+                    val ask = "Please tap ${event.call.input["label"] ?: "it"} for me. It doesn't take taps from assistants."
+                    append(Speaker.ASSISTANT, ask, essential = true)
+                    scope.launch { say(ask) }
+                }
             }
             is AgentEvent.ToolFinished -> Log.i(
                 TAG,
@@ -1176,7 +1226,9 @@ class AgentRuntime(
                         if (task?.isActive != true) warmUp()
                     },
                     onReady = { mutableState.update { it.copy(micLive = true) } },
-                    onSentence = { speechFinal(it) },
+                    onSentence = { speechFinal(it, amid = true) },
+                    quickLooks = { task?.isActive == true },
+                    onQuick = ::quickHeard,
                     onPartial = ::speechPartial,
                 )
             } finally {
@@ -1187,7 +1239,7 @@ class AgentRuntime(
                 troubles = 0
                 heardAt = SystemClock.elapsedRealtime()
                 mutableState.update { if (it.phase == Phase.LISTENING) it.copy(phase = Phase.IDLE, status = "") else it }
-                speechFinal(heard)
+                speechFinal(heard, amid = voiceIn.lastAmid)
                 // Whatever it was, go on listening while it is being worked out. A task that it starts takes the microphone over.
                 scope.launch { resumeListening() }
                 return@launch
@@ -1243,6 +1295,7 @@ class AgentRuntime(
         ToolCatalog.WAIT -> "Waiting"
         ToolCatalog.SCREENSHOT -> "Looking at the screen"
         ToolCatalog.ASK_USER -> "Asking you"
+        ToolCatalog.ASK_USER_TO_TAP -> "Tap \u201c${call.input["label"] ?: "it"}\u201d for me"
         ToolCatalog.UPDATE_PLAN -> "Updating the plan"
         else -> call.name
     }
@@ -1291,6 +1344,9 @@ class AgentRuntime(
         private const val NOT_CAUGHT_MS = 2500L
         private const val UNSURE_BELOW = 0.6f
         private const val HEARD_SHOWN = 120
+
+        /** How far back a quick look reaches, for the voice check of what it found. */
+        private const val QUICK_LOOKBACK_MS = 3_000L
         const val STATUS_SHOWN_MS = 8_000L
         const val LISTENING_OFF = "Listening is off. Press the microphone to talk."
         const val NOTHING_TO_DO = "I did nothing: I did not find a request in that."

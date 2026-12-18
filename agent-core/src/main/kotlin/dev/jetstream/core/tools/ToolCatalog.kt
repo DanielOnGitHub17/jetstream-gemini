@@ -23,6 +23,7 @@ object ToolCatalog {
     const val WAIT = "wait"
     const val SCREENSHOT = "screenshot"
     const val ASK_USER = "ask_user"
+    const val ASK_USER_TO_TAP = "ask_user_to_tap"
     const val UPDATE_PLAN = "update_plan"
     const val TAP_TEXT = "tap_text"
     const val SET_TOGGLE = "set_toggle"
@@ -191,7 +192,8 @@ object ToolCatalog {
         ),
         ToolSpec(
             TAP,
-            "Tap once at a point. Use for buttons, links, list items and focusing text fields.",
+            "Tap once at a point. Use for buttons, links, list items and focusing text fields. The result says whether " +
+                "the screen changed; when it did not, other ways of pressing were tried and are listed.",
             obj("x" to described(number, "X $PX"), "y" to described(number, "Y $PX")),
         ),
         ToolSpec(
@@ -303,6 +305,18 @@ object ToolCatalog {
             "Ask the user a question and wait for the spoken or typed answer. Use it for the confirmations " +
                 "your instructions require, and when the request is ambiguous in a way that matters.",
             obj("question" to described(string, "One short question, read aloud to the user")),
+        ),
+        ToolSpec(
+            ASK_USER_TO_TAP,
+            "Ask the user to tap one control themselves, then carry on. Only for a control that ignored JetStream's own " +
+                "presses (a tap result said nothing happened after every way was tried) and that cannot be reached another way. " +
+                "The user is shown what to tap and where, and the task waits until the screen changes.",
+            obj(
+                "label" to described(string, "What to tap, as it reads on screen, e.g. the name of an account"),
+                "x" to described(number, "X $PX of the control, or -1 if you cannot see it"),
+                "y" to described(number, "Y $PX of the control, or -1 if you cannot see it"),
+            ),
+            strict = false,
         ),
         ToolSpec(
             UPDATE_PLAN,

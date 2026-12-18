@@ -50,6 +50,11 @@ class UtteranceCollector(
     private var nearRun = 0L
     private var passedOver = 0L
     private var markedAt = 0L
+    private var bed = Float.NaN
+    private var loudRun = 0L
+    private var softRun = 0L
+    private var surgeFrom: Long? = null
+    private var surged: Long? = null
 
     /** The level of the voice that opened the utterance, in decibels below full scale, followed as it rises and falls. */
     val speakerDb: Float get() = speaker
@@ -59,6 +64,10 @@ class UtteranceCollector(
     val passedOverMs: Long get() = passedOver
 
     val isOpen: Boolean get() = open
+
+    /** How long the open stretch has gone on, what was let go by [trim] included. */
+    var soundMs = 0L
+        private set
     val silentMs: Long get() = silence
 
     /** Takes the next stretch of audio, a few tens of milliseconds, and says what changed, if anything. */
@@ -93,10 +102,18 @@ class UtteranceCollector(
             silence = 0
             paused = false
             markedAt = length
+            soundMs = length
+            bed = speaker
+            loudRun = 0
+            softRun = 0
+            surgeFrom = null
+            surged = null
             return Event.Began
         }
         taken += frame
         length += ms
+        soundMs += ms
+        followSurge(db, ms)
         // In a room with music or other people talking, only sound near the level of the voice that began counts as that voice going on.
         val near = voiced && db > speaker - QUIETER_THAN_SPEAKER_DB
         if (near && db > speaker - FOLLOWS_WITHIN_DB) speaker += FOLLOW_RATE * (db - speaker)
@@ -126,6 +143,44 @@ class UtteranceCollector(
         return null
     }
 
+    /**
+     * A voice that rose well above the sound the stretch is made of, as someone near the device does over music: once it
+     * has let up again, or gone on for a while, the number of samples at the end of the stretch that hold it. Taken once.
+     */
+    fun takeSurge(): Int? {
+        val from = surged ?: return null
+        surged = null
+        val ms = (length - from + SURGE_PRE_ROLL_MS).coerceIn(0, length)
+        return (ms * rate / 1000).toInt()
+    }
+
+    /** The last [ms] of the open stretch. */
+    fun tail(ms: Long): ShortArray {
+        val all = joined()
+        val samples = (ms * rate / 1000).toInt().coerceAtMost(all.size)
+        return all.copyOfRange(all.size - samples, all.size)
+    }
+
+    private fun followSurge(db: Float, ms: Long) {
+        // The bed is what the stretch sounds like; it follows slowly, so a voice over it does not become it.
+        bed = if (bed.isNaN()) db else bed + BED_RATE * (db - bed)
+        if (db > bed + SURGE_DB) {
+            loudRun += ms
+            softRun = 0
+        } else {
+            softRun += ms
+            if (softRun >= SURGE_END_MS) loudRun = 0
+        }
+        val from = surgeFrom
+        if (from == null) {
+            if (loudRun >= SURGE_MIN_MS) surgeFrom = length - loudRun
+        } else if (softRun >= SURGE_END_MS || length - from >= SURGE_LONGEST_MS) {
+            surged = from
+            surgeFrom = null
+            loudRun = 0
+        }
+    }
+
     /** Lets go of the first [samples] of the open stretch, whose words have been dealt with; the rest stays open. */
     fun trim(samples: Int) {
         if (!open) return
@@ -133,8 +188,11 @@ class UtteranceCollector(
         val cut = samples.coerceIn(0, all.size)
         taken.clear()
         taken += all.copyOfRange(cut, all.size)
+        val before = length
         length = (all.size - cut) * 1000L / rate
         markedAt = length
+        surgeFrom = surgeFrom?.let { it - (before - length) }?.takeIf { it >= 0 }
+        surged = surged?.let { it - (before - length) }?.takeIf { it >= 0 }
     }
 
     /** Gives up the open stretch as no one speaking, and waits for a voice again. */
@@ -177,6 +235,12 @@ class UtteranceCollector(
         private const val FOLLOW_RATE = 0.05f
         private const val GOES_ON_AFTER_MS = 60L
         private const val QUIETEST_VOICE_DB = -50f
+        private const val BED_RATE = 0.005f
+        private const val SURGE_DB = 6f
+        private const val SURGE_MIN_MS = 120L
+        private const val SURGE_END_MS = 300L
+        private const val SURGE_LONGEST_MS = 1_200L
+        private const val SURGE_PRE_ROLL_MS = 300L
 
         /** Level in decibels below full scale; silence is far below any voice. */
         fun level(frame: ShortArray): Float {
