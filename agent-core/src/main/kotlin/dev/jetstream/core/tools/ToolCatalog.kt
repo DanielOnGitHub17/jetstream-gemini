@@ -254,7 +254,7 @@ object ToolCatalog {
             obj(
                 "strokes" to mapOf(
                     "type" to "array",
-                    "description" to "1 to 10 simultaneous finger paths",
+                    "description" to "1 to 20 finger paths, at most 10 of them down at the same time",
                     "items" to obj(
                         "points" to mapOf(
                             "type" to "array",

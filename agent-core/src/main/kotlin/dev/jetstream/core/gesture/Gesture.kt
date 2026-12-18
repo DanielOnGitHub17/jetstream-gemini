@@ -29,13 +29,18 @@ data class Gesture(val strokes: List<Stroke>) {
     init {
         require(strokes.isNotEmpty()) { "a gesture needs at least one stroke" }
         require(strokes.size <= MAX_STROKES) { "at most $MAX_STROKES strokes per gesture" }
+        require(mostDownAtOnce() <= MAX_FINGERS) { "at most $MAX_FINGERS fingers down at once" }
         require(totalDurationMs <= MAX_DURATION_MS) { "gesture longer than $MAX_DURATION_MS ms" }
     }
 
     val totalDurationMs: Long get() = strokes.maxOf { it.endMs }
 
+    fun mostDownAtOnce(): Int = strokes.maxOf { s -> strokes.count { it.startMs <= s.startMs && s.startMs < it.endMs } }
+
     companion object {
-        const val MAX_STROKES = 10
+        /** Android's own limit per gesture; strokes one after another are how a picture is drawn in one turn. */
+        const val MAX_STROKES = 20
+        const val MAX_FINGERS = 10
         const val MAX_DURATION_MS = 30_000L
     }
 }

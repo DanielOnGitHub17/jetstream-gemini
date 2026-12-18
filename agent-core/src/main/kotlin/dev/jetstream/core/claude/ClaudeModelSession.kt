@@ -155,7 +155,7 @@ class ClaudeModelSession(
             .systemOfBetaTextBlockParams(
                 listOf(
                     BetaTextBlockParam.builder()
-                        .text(SystemPrompt.text(config.strictApprovals, config.spokenReplies))
+                        .text(SystemPrompt.text(config.strictApprovals, config.spokenReplies, config.askBeforeDeleting))
                         .cacheControl(BetaCacheControlEphemeral.builder().build())
                         .build()
                 )
@@ -239,7 +239,7 @@ class ClaudeModelSession(
         @Volatile
         private var warm: Pair<String, Long>? = null
 
-        private fun warmKey(config: AgentConfig) = "${config.provider}/${config.model}/${config.strictApprovals}"
+        private fun warmKey(config: AgentConfig) = "${config.provider}/${config.model}/${config.strictApprovals}/${config.askBeforeDeleting}"
 
         /**
          * Sends the tools and instructions ahead of the first request, with a one-token reply. That

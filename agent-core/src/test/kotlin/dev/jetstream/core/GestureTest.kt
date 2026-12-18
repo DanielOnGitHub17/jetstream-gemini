@@ -72,5 +72,7 @@ class GestureTest {
         assertFailsWith<IllegalArgumentException> { Stroke(emptyList(), 0, 50) }
         assertFailsWith<IllegalArgumentException> { Stroke(listOf(Point(0f, 0f)), 0, 0) }
         assertEquals(350, Gesture(listOf(one, one.copy(startMs = 300))).totalDurationMs)
+        assertEquals(1, Gesture(List(Gesture.MAX_STROKES) { one.copy(startMs = it * 100L) }).mostDownAtOnce())
+        assertFailsWith<IllegalArgumentException> { Gesture(List(Gesture.MAX_FINGERS + 1) { one }) }
     }
 }
