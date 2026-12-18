@@ -2,11 +2,11 @@
 
 **Open-source Skydive for Android.**
 
-| Phone | Tablet, playing Tetris |
+| Phone | Tablet, playing 2048 |
 | --- | --- |
-| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tetris.gif" width="600" alt="Full tablet emulator screen: JetStream playing an online Tetris in Chrome, tapping the on-screen left, right, rotate and drop buttons while the flower shows Working"> |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/game-2048.gif" width="600" alt="Full tablet emulator screen: JetStream playing 2048 in Chrome, swiping the board with the touch trails showing, the score climbing to 1,944 with a 256 tile"> |
 
-*Left: the voice bar opening into the flower on a phone emulator. Right: JetStream playing an online Tetris in Chrome on a tablet emulator with GPT-6.1 Terra and Priority replies, shown at 2× speed. Each move is a look-then-tap step of a few seconds, so it plays slowly and stacks badly: fast games are not what it is built for.*
+*Left: the voice bar opening into the flower on a phone emulator. Right: JetStream playing 2048 in Chrome on a tablet emulator with GPT-6.1 Terra and Priority replies, shown at 2× speed with the page's ads blurred. It planned several swipes per move and reached a score of 1,944 and a 256 tile in about two minutes.*
 
 Talk to your phone or tablet and watch it do the work.
 
