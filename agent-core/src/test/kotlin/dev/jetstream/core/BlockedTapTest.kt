@@ -266,6 +266,17 @@ class BlockedTapTest {
         look = device.screenshot(Size(1000, 800), 80)
         val outcome = executor.execute(AgentAction.Swipe(ImagePoint(700.0, 600.0), ImagePoint(900.0, 700.0), 300), mapper)
         assertTrue(outcome.isError, outcome.message)
+        assertFalse("ignore strokes from an assistant" in outcome.message)
+    }
+
+    @Test
+    fun `a stroke that leaves nothing says the app may ignore an assistant's strokes`() = runTest {
+        device.canvas = true
+        look = device.screenshot(Size(1000, 800), 80)
+        val far = AgentAction.MultiTouch(listOf(StrokeSpec(listOf(ImagePoint(700.0, 600.0), ImagePoint(900.0, 700.0)), 0, 400)))
+        val outcome = executor.execute(far, mapper)
+        assertTrue(outcome.isError, outcome.message)
+        assertTrue("ignore strokes from an assistant" in outcome.message)
     }
 
     @Test

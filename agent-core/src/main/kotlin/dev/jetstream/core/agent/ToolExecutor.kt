@@ -390,7 +390,8 @@ class ToolExecutor(
             true -> ToolOutcome("Did the $name; the screen changed.")
             null -> ToolOutcome("Did the $name. Check the next screenshot to see what it did.")
             false -> ToolOutcome(
-                "The $name changed nothing on the screen. Do not repeat it as it was: aim elsewhere or reach the target another way.",
+                "The $name changed nothing on the screen. Do not repeat it as it was: aim elsewhere or reach the target another way." +
+                    if (name in STROKE_NAMES) " $IGNORED_STROKES" else "",
                 isError = true,
                 unrepeatable = CHANGED_NOTHING,
             )
@@ -489,6 +490,9 @@ class ToolExecutor(
         val LONG_LADDER: List<NodeAction?> = listOf(NodeAction.LONG_CLICK)
         const val LADDER_WAIT_MS = 600L
         const val CHANGED_NOTHING = "a touch changed nothing on screen"
+        private val STROKE_NAMES = setOf("touch", "drag")
+        private const val IGNORED_STROKES = "Some drawing apps ignore strokes from an assistant: if two strokes on a canvas leave nothing, " +
+            "do not draw more there; tell the user this app does not take your strokes and offer to draw in another drawing app."
         const val SLOW_TAP_MS = 220L
         const val FEW_ELEMENTS = 15
         const val SPOT_HALF = 60f
