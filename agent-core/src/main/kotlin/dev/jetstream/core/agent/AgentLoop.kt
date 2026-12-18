@@ -655,9 +655,11 @@ class AgentLoop(
         ) + listOfNotNull(tapsInVain.takeIf { it > 0 }?.let { Part.Text(inVainNote(it)) })
     }
 
-    /** Some menus take no touch from outside the app, and "Done." alone would have the model tap the same place over and over. */
+    /** Android lets an app mark a view as sensitive, such as Google's account menu: it is hidden from JetStream and ignores its taps. */
     private fun inVainNote(times: Int) = (if (times == 1) "The last tap changed nothing on the screen." else "The last $times taps changed nothing on the screen.") +
-        " Do not tap the same place again: tap the item by its text, go back and reach it another way, or ask the user."
+        " Do not tap the same place again. Some screens, such as account menus and sign-in pages, refuse taps from assistants and hide their items" +
+        " from the element list: if what you see in the screenshot is missing from the list, ask the user to tap it, then go on." +
+        " Otherwise tap the item by its text or reach it another way."
 
     private fun sameScreen(before: Seen, after: Seen): Boolean =
         before.app == after.app && ScreenFinder.signature(before.elements) == ScreenFinder.signature(after.elements) &&
