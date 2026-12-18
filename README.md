@@ -2,7 +2,7 @@
 
 **Open-source Skydive for Android.**
 
-<img src="docs/media/overlay.gif" width="436" alt="The JetStream voice bar opening into a blue flower with a Listening pill, then closing back into the bar">
+<img src="docs/media/overlay.gif" width="640" alt="The JetStream voice bar opening into a blue flower: Listening, then Working, then Paused, then back to the bar">
 
 Talk to your phone or tablet and watch it do the work.
 
@@ -39,6 +39,8 @@ Open JetStream and work down the **Get set up** checklist:
 Then tap **Ask JetStream** in the voice bar (or type in the app, or use the Quick Settings tile) and ask for something.
 
 Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
+
+<img src="docs/media/demo-search.gif" width="300" alt="The scripted search demo on a Pixel 8 emulator: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working">
 
 ## Using it
 
