@@ -4,7 +4,7 @@
 
 | Phone | Tablet, playing Tetris |
 | --- | --- |
-| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tetris.gif" width="600" alt="Full tablet emulator screen: JetStream playing an online Tetris in Chrome, tapping the on-screen left, right, rotate and drop buttons while the flower shows Working">> |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tetris.gif" width="600" alt="Full tablet emulator screen: JetStream playing an online Tetris in Chrome, tapping the on-screen left, right, rotate and drop buttons while the flower shows Working"> |
 
 *Left: the voice bar opening into the flower on a phone emulator. Right: JetStream playing an online Tetris in Chrome on a tablet emulator with GPT-6.1 Terra and Priority replies, shown at 2× speed. Each move is a look-then-tap step of a few seconds, so it plays slowly and stacks badly: fast games are not what it is built for.*
 
