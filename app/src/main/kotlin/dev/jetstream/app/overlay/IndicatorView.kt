@@ -70,6 +70,7 @@ class IndicatorView(context: Context) : FrameLayout(context) {
     }
 
     private var mode = Mode.IDLE
+    private var shown = false
     private var stopShown = false
 
     private val labelPaint = textPaint(15f, 500)
@@ -136,7 +137,9 @@ class IndicatorView(context: Context) : FrameLayout(context) {
         if (next != Mode.LISTENING) levelTarget = 0f
         pillHeight.target = max(dp(PILL_DP), pillLabel.height + dp(14f))
         pillWidth.target = pillWidthFor(pillHeight.target)
-        if (!animate) snapSprings()
+        // The first state is simply there; after that everything moves.
+        if (!animate || !shown) snapSprings()
+        shown = true
 
         body.contentDescription = if (next.flower) "Talk to JetStream" else "Talk to JetStream. ${barText.ifBlank { IDLE_LABEL }}"
         body.stateDescription = when (next) {

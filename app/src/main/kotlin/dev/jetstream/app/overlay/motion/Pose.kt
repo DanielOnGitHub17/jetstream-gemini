@@ -26,9 +26,6 @@ class Pose {
     /** How much of the bar's own label and controls show. */
     var content = 1f
 
-    /** Blur on the bar's content as it fades, in reference units. */
-    var contentBlur = 0f
-    var softness = 0f
     var angle = 0f
     var flare = 1f
     var drift = 1f
@@ -59,7 +56,6 @@ class Pose {
         private val tintTable = MonotoneCurve(228f to 0f, 230f to .29f, 231f to .64f, 233f to .97f, 235f to 1f)
         private val cursorTable = MonotoneCurve(225f to 0f, 227f to .18f, 229f to .51f, 232f to .9f, 235f to 1f)
         private val contentTable = MonotoneCurve(221f to 1f, 223f to .96f, 225f to .65f, 227f to .24f, 229f to 0f)
-        private val blurTable = MonotoneCurve(221f to 0f, 223f to 3f, 225f to 9f, 227f to 18f)
 
         const val BAR_HALF_HEIGHT = 82f
         const val FLOWER_HALF_HEIGHT = 251f
@@ -86,8 +82,6 @@ class Pose {
         resting = maxOf(1f - smoothstep(229.5f, 234f, g), clamp01(c.rest.value))
         cursor = cursorTable(g)
         content = contentTable(g)
-        contentBlur = blurTable(g)
-        softness = smoothstep(222f, 229f, g) * (1f - smoothstep(229f, 236f, g))
         angle = ((Timeline.FLOWER_ANGLE_DEGREES + c.turn.value * Timeline.TURN_DEGREES) * PI / 180.0).toFloat()
         flare = c.flare.value
         drift = c.drift.value
