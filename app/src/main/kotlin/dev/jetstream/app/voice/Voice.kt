@@ -78,6 +78,9 @@ class VoiceInput(
     var lastAmid = false
         private set
 
+    /** Called on the main thread with the device recognizer's loudness in dB, for the overlay's waveform. */
+    var onLevel: ((Float) -> Unit)? = null
+
     /**
      * Listens for one utterance. Returns null on silence, an error, or when nothing was understood. [quickLooks] and
      * [onQuick] reach OpenAI's recognizer only: see [OpenAiEars.listen].
@@ -266,6 +269,7 @@ class VoiceInput(
                         onBegin()
                     }
                     override fun onRmsChanged(rmsdB: Float) {
+                        onLevel?.invoke(rmsdB)
                         lastSign = SystemClock.elapsedRealtime()
                         if (rmsdB > loudest) loudest = rmsdB
                         if (rmsdB < quietest) quietest = rmsdB

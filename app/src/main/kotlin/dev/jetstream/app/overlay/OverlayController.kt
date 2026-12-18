@@ -1,29 +1,46 @@
 package dev.jetstream.app.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.TimeInterpolator
 import android.annotation.SuppressLint
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import dev.jetstream.app.R
+import dev.jetstream.app.overlay.motion.Easing
+import dev.jetstream.app.overlay.motion.Mode
+import dev.jetstream.app.overlay.motion.OverlayMachine
+import dev.jetstream.app.overlay.motion.Signals
 import dev.jetstream.core.agent.PlanItem
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
+/** Everything the overlay shows, as the runtime sees it this moment. */
+data class OverlayScene(
+    val signals: Signals,
+    /** What the pill or the bar says; blank leaves the mode's own word. */
+    val label: String,
+    val steps: List<PlanItem> = emptyList(),
+    val offer: String? = null,
+)
+
 /**
- * The floating pill (mic, status line, STOP), under it what may have been meant for JetStream and the plan checklist, and the full-screen touch-ripple layer. Both are
- * accessibility overlays, so they need no extra permission and disappear with the service.
+ * The indicator (voice bar, flower and pill), the Allow/Deny or No/Yes buttons under it, the plan
+ * card, and the full-screen layer of touch marks. Both windows are accessibility overlays, so they
+ * need no extra permission and disappear with the service. [OverlayMachine] turns each [OverlayScene]
+ * into one [Mode]; the views animate to it from wherever they are.
  */
 class OverlayController(
     private val service: AccessibilityService,
@@ -34,129 +51,64 @@ class OverlayController(
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
-    private fun dp(value: Int) = (value * density).toInt()
+    private fun dp(value: Float) = (value * density).toInt()
 
+    private var palette = Palette.of(service.resources)
     private val ripple = RippleView(service)
-    private val status = TextView(service).apply {
-        setTextColor(0xFFE2E8F0.toInt())
-        textSize = 14f
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-        maxWidth = dp(260)
-        minWidth = dp(96)
-        setPadding(dp(12), 0, dp(12), 0)
-        text = IDLE_TEXT
-    }
-    private val mic = ImageButton(service).apply {
-        setImageResource(R.drawable.ic_mic)
-        contentDescription = "Talk to JetStream"
-        background = circle(MIC_IDLE)
-        setOnClickListener { onMic() }
-    }
-    private val stop = TextView(service).apply {
-        text = "STOP"
-        contentDescription = "Stop JetStream"
-        setTextColor(0xFFFFFFFF.toInt())
-        textSize = 18f
-        typeface = Typeface.DEFAULT_BOLD
+    private val indicator = IndicatorView(service)
+    private val machine = OverlayMachine()
+    private val handler = Handler(Looper.getMainLooper())
+    private val recheck = Runnable { refresh() }
+    private var scene = OverlayScene(Signals(), "")
+
+    /** Allow/Deny while confirming, Yes/No for an offer: one row, so neither ever covers STOP. */
+    private var choosing: Mode? = null
+    private val no = choice(blue = false) { if (choosing == Mode.CONFIRMING) onConfirm(false) else onOffer(false) }
+    private val yes = choice(blue = true) { if (choosing == Mode.CONFIRMING) onConfirm(true) else onOffer(true) }
+    private val choices = LinearLayout(service).apply {
+        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            cornerRadius = dp(28).toFloat()
-            setColor(0xFFDC2626.toInt())
-        }
-        setPadding(dp(22), 0, dp(22), 0)
         visibility = View.GONE
-        setOnClickListener { onStop() }
-    }
-    private val deny = choice("Deny", 0xFF475569.toInt()) { onConfirm(false) }
-    private val allow = choice("Allow", 0xFF16A34A.toInt()) { onConfirm(true) }
-    private val pill = LinearLayout(service).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = dp(36).toFloat()
-            setColor(0xF20B1220.toInt())
-            setStroke(dp(1), 0xFF334155.toInt())
-        }
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-        elevation = dp(6).toFloat()
-        addView(mic, LinearLayout.LayoutParams(dp(48), dp(48)))
-        addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(stop, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
-        addView(deny, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)).apply { marginEnd = dp(8) })
-        addView(allow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(56)))
+        addView(no, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48f)).apply { marginEnd = dp(10f) })
+        addView(yes, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48f)))
     }
 
+    /** The checklist, on a frosted card like the ones the reference lays over apps. */
     private val plan = TextView(service).apply {
-        setTextColor(0xFFE2E8F0.toInt())
-        textSize = 16f
-        setLineSpacing(dp(3).toFloat(), 1f)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(0xF20B1220.toInt())
-            setStroke(dp(1), 0xFF334155.toInt())
-        }
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        maxWidth = dp(360)
+        textSize = 15f
+        setLineSpacing(dp(3f).toFloat(), 1f)
+        background = GlassDrawable(density, 14f, palette)
+        setTextColor(palette.text)
+        setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
+        maxWidth = dp(340f)
         visibility = View.GONE
-    }
-    private val offered = TextView(service).apply {
-        setTextColor(0xFFE2E8F0.toInt())
-        textSize = 16f
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-        maxWidth = dp(260)
     }
 
-    /** A row of its own, so that it never takes the place of STOP. */
-    private val offer = LinearLayout(service).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = dp(28).toFloat()
-            setColor(0xF20B1220.toInt())
-            setStroke(dp(1), 0xFF334155.toInt())
+    private val panel = object : LinearLayout(service) {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            super.onConfigurationChanged(newConfig)
+            restyle()
         }
-        setPadding(dp(16), dp(8), dp(8), dp(8))
-        visibility = View.GONE
-        val words = LinearLayout(service).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(service).apply {
-                text = "Was that for me?"
-                setTextColor(0xFF94A3B8.toInt())
-                textSize = 12f
-            })
-            addView(offered)
-        }
-        addView(words, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(16) })
-        val no = choice("No", 0xFF475569.toInt(), "No, ignore it", View.VISIBLE) { onOffer(false) }
-        addView(no, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginEnd = dp(8) })
-        val yes = choice("Yes", MIC_IDLE, "Yes, do it", View.VISIBLE) { onOffer(true) }
-        addView(yes, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
-    }
-    private val panel = LinearLayout(service).apply {
+    }.apply {
         orientation = LinearLayout.VERTICAL
-        addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(
-            offer,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) },
-        )
-        addView(
-            plan,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) },
-        )
+        gravity = Gravity.CENTER_HORIZONTAL
+        clipChildren = false
+        addView(indicator, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(choices, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(plan, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
     }
 
-    private val pillParams = WindowManager.LayoutParams(
+    private val panelParams = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        PILL_FLAGS,
+        PANEL_FLAGS,
         PixelFormat.TRANSLUCENT,
     ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = dp(16)
-        y = dp(96)
+        // Centred at the top, where the reference sits under the notch; dragging moves it from there.
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        x = 0
+        y = dp(36f)
     }
 
     private val rippleParams = WindowManager.LayoutParams(
@@ -173,34 +125,80 @@ class OverlayController(
     }
 
     private var attached = false
+    private var hidden = 0
+
+    init {
+        indicator.body.setOnClickListener { if (choosing != Mode.CONFIRMING) onMic() }
+        indicator.stop.setOnClickListener { onStop() }
+    }
 
     fun attach() {
         if (attached) return
         installDrag()
         windowManager.addView(ripple, rippleParams)
-        windowManager.addView(panel, pillParams)
+        windowManager.addView(panel, panelParams)
         attached = true
+        refresh()
     }
 
     fun detach() {
         if (!attached) return
+        handler.removeCallbacks(recheck)
         windowManager.removeView(panel)
         windowManager.removeView(ripple)
         attached = false
     }
 
-    /** While [confirming], Allow and Deny take the place of the mic and STOP so neither is hit by mistake. */
-    fun render(text: String, busy: Boolean, listening: Boolean, confirming: Boolean, steps: List<PlanItem>, offer: String?) {
-        status.text = text.ifBlank { IDLE_TEXT }
-        plan.text = steps.joinToString("\n")
-        offer?.let { offered.text = it }
-        this.offer.visibility = if (offer == null) View.GONE else View.VISIBLE
-        plan.visibility = if (steps.isEmpty()) View.GONE else View.VISIBLE
-        stop.visibility = if (busy && !confirming) View.VISIBLE else View.GONE
-        mic.visibility = if (confirming) View.GONE else View.VISIBLE
-        deny.visibility = if (confirming) View.VISIBLE else View.GONE
-        allow.visibility = if (confirming) View.VISIBLE else View.GONE
-        mic.background = circle(if (listening) MIC_LISTENING else MIC_IDLE)
+    fun render(scene: OverlayScene) {
+        this.scene = scene
+        refresh()
+    }
+
+    /** The microphone's loudness as the recognizer reports it, for the waveform. */
+    fun level(rmsDb: Float) = indicator.setLevel(rmsDb)
+
+    private fun refresh() {
+        handler.removeCallbacks(recheck)
+        val now = SystemClock.uptimeMillis()
+        val s = scene.signals
+        val mode = machine.update(s, now)
+        machine.nextCheckAt()?.let { handler.postAtTime(recheck, it) }
+        indicator.show(mode, scene.label, scene.offer, stopVisible = (s.busy || s.listening) && !s.confirming)
+        showChoices(if (mode == Mode.CONFIRMING || mode == Mode.OFFER) mode else null)
+        val steps = scene.steps.joinToString("\n")
+        if (steps.isNotEmpty()) plan.text = steps
+        reveal(plan, steps.isNotEmpty())
+    }
+
+    private fun showChoices(kind: Mode?) {
+        if (kind != null && kind != choosing) {
+            val confirming = kind == Mode.CONFIRMING
+            no.text = if (confirming) "Deny" else "No"
+            no.contentDescription = if (confirming) "Deny this action" else "No, ignore it"
+            yes.text = if (confirming) "Allow" else "Yes"
+            yes.contentDescription = if (confirming) "Allow this action" else "Yes, do it"
+        }
+        choosing = kind
+        reveal(choices, kind != null)
+    }
+
+    /** Fades a row in from just under the indicator, or out and away; starts from wherever it is. */
+    private fun reveal(view: View, shown: Boolean) {
+        val animator = view.animate()
+        if (shown) {
+            if (view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+                view.alpha = 0f
+                view.translationY = -dp(6f).toFloat()
+                view.scaleX = .96f
+                view.scaleY = .96f
+            }
+            animator.alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(REVEAL_MS).setInterpolator(SETTLE)
+        } else if (view.visibility == View.VISIBLE) {
+            animator.alpha(0f).translationY(-dp(4f).toFloat()).scaleX(.97f).scaleY(.97f).setDuration(HIDE_MS).setInterpolator(EASE)
+                .withEndAction { view.visibility = View.GONE }
+        }
+        animator.start()
     }
 
     fun showTouches(gesture: Gesture) = ripple.show(gesture)
@@ -208,22 +206,33 @@ class OverlayController(
     /** Rings the place the user is asked to tap, until called with null. It takes no touches itself. */
     fun showSpot(spot: Bounds?) = ripple.spot(spot)
 
-    /** While the agent's finger is down the pill must not swallow the touch. */
+    /** While the agent's finger is down the panel must not swallow the touch. */
     fun setPassThrough(enabled: Boolean) {
         if (!attached) return
-        pillParams.flags = if (enabled) PILL_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else PILL_FLAGS
-        windowManager.updateViewLayout(panel, pillParams)
+        panelParams.flags = if (enabled) PANEL_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else PANEL_FLAGS
+        windowManager.updateViewLayout(panel, panelParams)
     }
 
-    /** Hides the pill for the duration of [capture] so the model never sees or taps its own controls. */
+    /**
+     * Hides everything JetStream draws for the duration of [capture], so the model never sees or taps its
+     * own controls or touch marks. Alpha on the two window roots only: nothing else ever sets it, so no
+     * animation can bring the overlay back mid-capture, and the indicator stops drawing frames meanwhile.
+     */
     suspend fun <T> hiddenDuring(capture: suspend () -> T): T {
         if (!attached) return capture()
+        hidden++
         panel.alpha = 0f
+        ripple.alpha = 0f
+        indicator.suspended = true
         delay(HIDE_SETTLE_MS)
         try {
             return capture()
         } finally {
-            panel.alpha = 1f
+            if (--hidden == 0) {
+                panel.alpha = 1f
+                ripple.alpha = 1f
+                indicator.suspended = false
+            }
         }
     }
 
@@ -235,63 +244,69 @@ class OverlayController(
         var startX = 0
         var startY = 0
         var dragging = false
-        status.setOnTouchListener { _, event ->
+        indicator.body.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    startX = pillParams.x
-                    startY = pillParams.y
+                    startX = panelParams.x
+                    startY = panelParams.y
                     dragging = false
+                    view.isPressed = true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     if (dragging || abs(dx) > slop || abs(dy) > slop) {
                         dragging = true
-                        pillParams.x = (startX + dx).toInt().coerceAtLeast(0)
-                        pillParams.y = (startY + dy).toInt().coerceAtLeast(0)
-                        windowManager.updateViewLayout(panel, pillParams)
+                        view.isPressed = false
+                        panelParams.x = (startX + dx).toInt()
+                        panelParams.y = (startY + dy).toInt().coerceAtLeast(0)
+                        windowManager.updateViewLayout(panel, panelParams)
                     }
                 }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    if (!dragging) view.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> view.isPressed = false
             }
             true
         }
     }
 
-    private fun choice(
-        label: String,
-        color: Int,
-        description: String = "$label this action",
-        shown: Int = View.GONE,
-        onClick: () -> Unit,
-    ) = TextView(service).apply {
-        text = label
-        contentDescription = description
-        setTextColor(0xFFFFFFFF.toInt())
-        textSize = 16f
-        typeface = Typeface.DEFAULT_BOLD
+    private fun choice(blue: Boolean, onClick: () -> Unit) = TextView(service).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        typeface = Typeface.create(Typeface.SANS_SERIF, 500, false)
         gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            cornerRadius = dp(28).toFloat()
-            setColor(color)
-        }
-        setPadding(dp(18), 0, dp(18), 0)
-        visibility = shown
+        minWidth = dp(96f)
+        setPadding(dp(22f), 0, dp(22f), 0)
+        background = GlassDrawable(density, 24f, palette, blue)
+        setTextColor(if (blue) ON_BLUE else palette.text)
         setOnClickListener { onClick() }
     }
 
-    private fun circle(color: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
+    private fun restyle() {
+        palette = Palette.of(service.resources)
+        (no.background as GlassDrawable).setPalette(palette)
+        (yes.background as GlassDrawable).setPalette(palette)
+        no.setTextColor(palette.text)
+        (plan.background as GlassDrawable).setPalette(palette)
+        plan.setTextColor(palette.text)
     }
 
     private companion object {
-        const val IDLE_TEXT = "Tap the mic and ask"
-        const val MIC_IDLE = 0xFF2563EB.toInt()
-        const val MIC_LISTENING = 0xFF16A34A.toInt()
         const val HIDE_SETTLE_MS = 80L
-        const val PILL_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        const val REVEAL_MS = 300L
+        const val HIDE_MS = 160L
+
+        /** Navy on the flower's blue, like the arrow inside it; white there would not be readable. */
+        const val ON_BLUE = 0xFF0A2350.toInt()
+
+        private val settle = Easing.bezier(.25f, .767046f, .53f, 1f)
+        val SETTLE = TimeInterpolator { settle(it) }
+        val EASE = TimeInterpolator { Easing.Standard(it) }
+        const val PANEL_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
     }
 }
