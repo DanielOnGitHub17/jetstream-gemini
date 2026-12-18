@@ -16,7 +16,7 @@ It runs entirely on the device with your own API key and talks to the model prov
 
 ![The overlay's states: the idle voice bar, Listening, Working, Paused, an Allow or Deny question, and "Was that for me?"](docs/media/overlay-states.jpg)
 
-*The six overlay states. The voice bar opens into a blue flower while JetStream listens or works, and the pill under it is the stop button.*
+*The six overlay states, close up. The voice bar opens into a blue flower while JetStream listens or works, and the pill under it is the stop button.*
 
 > **Status: early.** Device control, talking mid-task and the safety gates work on emulators and on one physical Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
 >
@@ -51,6 +51,8 @@ Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. T
 ## Using it
 
 **The overlay.** The voice bar sits at the top of the screen. While JetStream listens or works it opens into a blue flower with a label pill underneath ("Listening", "Working", "Paused"). Every touch leaves a pointer and a ripple. [docs/overlay.md](docs/overlay.md) describes each state.
+
+<img src="docs/media/overlay-closeup.gif" width="640" alt="Close-up of the voice bar opening into the blue flower: Listening with a moving waveform, Working, Paused, then back to the bar">
 
 **Stopping.** Tap the pill, say "stop", or press **volume-down twice**. Any of these ends the task at once.
 
