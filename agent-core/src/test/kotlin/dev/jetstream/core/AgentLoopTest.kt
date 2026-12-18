@@ -91,6 +91,38 @@ class AgentLoopTest {
         assertTrue("outside" in (result.parts.first() as Part.Text).text)
     }
 
+    /** Never answers its first [hangs] requests, as a model that goes silent does. */
+    private class SilentSession(private var hangs: Int, then: List<ModelTurn>) : ModelSession {
+        private val script = ScriptedModelSession(then)
+        var asked = 0
+
+        override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
+            asked++
+            if (hangs-- > 0) awaitCancellation()
+            return script.send(turn, onText)
+        }
+    }
+
+    @Test
+    fun `a model that does not answer is asked once more, and the task goes on when it does`() = runTest {
+        val session = SilentSession(1, listOf(tools(tap("a")), done("Done.")))
+        val events = mutableListOf<AgentEvent>()
+        val outcome = AgentLoop(device, session, AgentConfig(replyTimeoutMs = 1000), onEvent = { events += it }).run("open it")
+        assertEquals(AgentOutcome.Completed("Done."), outcome)
+        assertEquals(3, session.asked)
+        assertEquals(1, events.count { it == AgentEvent.SlowReply })
+        assertFalse(events.any { it == AgentEvent.ReplyDiscarded })
+    }
+
+    @Test
+    fun `a model that stays silent ends the task with a message instead of hanging`() = runTest {
+        val session = SilentSession(5, listOf(done("never")))
+        val outcome = AgentLoop(device, session, AgentConfig(replyTimeoutMs = 1000)).run("open it")
+        assertIs<AgentOutcome.Failed>(outcome)
+        assertTrue("did not answer" in outcome.message)
+        assertEquals(2, session.asked)
+    }
+
     @Test
     fun `turns that only draw get extra steps, up to the cap again`() = runTest {
         fun stroke(id: String) = ToolCall(
@@ -176,7 +208,7 @@ class AgentLoopTest {
         val loop = AgentLoop(device, session)
         val job = async { loop.run("open settings, then display, then sound, then battery") }
         runCurrent()
-        testScheduler.advanceUntilIdle()
+        testScheduler.advanceTimeBy(10_000)
         job.cancelAndJoin()
 
         session.hang = false
@@ -256,7 +288,7 @@ class AgentLoopTest {
         val loop = AgentLoop(device, session)
         val job = async { loop.run("first") }
         runCurrent()
-        testScheduler.advanceUntilIdle()
+        testScheduler.advanceTimeBy(10_000)
         job.cancelAndJoin()
 
         session.hang = false

@@ -372,27 +372,27 @@ fun SettingsScreen(
 
                 Card {
                     Title("Approvals")
-                    Hint("By default JetStream just does what you ask, including sending messages, and stops for a yes only before deleting something.")
+                    Hint("By default JetStream just does what you ask, deleting and sending included. It stops for a yes only when it is not sure the request was yours or heard right.")
                     Toggle(
-                        "Confirm before deleting",
-                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
-                        settings.confirmRisky,
-                    ) { on -> onChange { it.copy(confirmRisky = on) } }
+                        "Ask before permanent actions",
+                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill, and the model asks before deleting. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
+                        settings.askBeforePermanent,
+                    ) { on -> onChange { it.copy(askBeforePermanent = on) } }
                     Toggle(
                         "Also ask before sending and paying",
-                        "Stricter: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
+                        "With the one above on: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
                         settings.strictApprovals,
                     ) { on -> onChange { it.copy(strictApprovals = on) } }
                     Toggle(
-                        "Check before sending when unsure what it heard",
-                        "When your words were cut off, joined from two halves, taken from a draft, or the recognizer was not confident, JetStream stops before send, post, share or call and shows what it heard. Typed requests and clearly heard ones go straight through.",
-                        settings.checkUnsureSends,
-                    ) { on -> onChange { it.copy(checkUnsureSends = on) } }
+                        "Check when unsure what it heard",
+                        "When your words were cut off, joined from two halves, heard over other talk or sound, answered \"Was that for me?\" by voice, or the recognizer was not confident, JetStream stops before deleting, sending, paying or calling and shows what it heard. Typed requests and clearly heard ones go straight through.",
+                        settings.checkUnsure,
+                    ) { on -> onChange { it.copy(checkUnsure = on) } }
                     Hint("One word or phrase per line, matched as whole words. English only: buttons labelled in other languages, or with an icon and no label, are not caught.")
                     OutlinedTextField(
                         value = settings.riskyTerms,
                         onValueChange = { v -> onChange { it.copy(riskyTerms = v) } },
-                        enabled = settings.confirmRisky,
+                        enabled = settings.askBeforePermanent,
                         modifier = Modifier.fillMaxWidth().height(180.dp),
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     )

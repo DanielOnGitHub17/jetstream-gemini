@@ -73,9 +73,10 @@ data class AppSettings(
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
-    val confirmRisky: Boolean = true,
-    /** Stop before a send, post or call when the request may have been misheard. */
-    val checkUnsureSends: Boolean = false,
+    /** Off by default: JetStream deletes, sends and pays as asked, with no Allow or Deny. */
+    val askBeforePermanent: Boolean = false,
+    /** Stop before deleting, sending, paying or calling when the request may have been misheard or meant for someone else. */
+    val checkUnsure: Boolean = true,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     /** Off by default: only deleting stops for a yes. On adds sending, posting and paying. */
     val strictApprovals: Boolean = false,
@@ -128,7 +129,8 @@ data class AppSettings(
         fastMode = fastMode,
         screenshotLongEdge = screenshotLongEdge,
         stepCap = stepCap,
-        strictApprovals = strictApprovals,
+        strictApprovals = askBeforePermanent && strictApprovals,
+        askBeforeDeleting = askBeforePermanent,
         spokenReplies = speakReplies,
         quickThinking = !thinking,
         priorityTier = priorityTier,
@@ -139,9 +141,10 @@ data class AppSettings(
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
 
     fun riskGate(unsure: () -> Boolean = { false }): RiskGate? {
-        val sending = if (checkUnsureSends) RiskGate.SENDING_TERMS else emptyList()
+        val sending = if (!checkUnsure) emptyList()
+        else (RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS + RiskGate.SENDING_TERMS).distinct()
         return when {
-            !confirmRisky -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
+            !askBeforePermanent -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
             strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
             else -> RiskGate(RiskGate.parse(riskyTerms), sending, unsure)
         }
@@ -184,8 +187,8 @@ class SettingsStore(context: Context) {
             .putInt("screenshotLongEdge", s.screenshotLongEdge)
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
-            .putBoolean("confirmRisky", s.confirmRisky)
-            .putBoolean("checkUnsureSends", s.checkUnsureSends)
+            .putBoolean("askBeforePermanent", s.askBeforePermanent)
+            .putBoolean("checkUnsure", s.checkUnsure)
             .putBoolean("repairSpeech", s.repairSpeech)
             .putBoolean("thinking", s.thinking)
             .putBoolean("instantCommands", s.instantCommands)
@@ -226,8 +229,8 @@ class SettingsStore(context: Context) {
             screenshotLongEdge = prefs.getInt("screenshotLongEdge", d.screenshotLongEdge).coerceIn(640, 2576),
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
-            confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
-            checkUnsureSends = prefs.getBoolean("checkUnsureSends", d.checkUnsureSends),
+            askBeforePermanent = prefs.getBoolean("askBeforePermanent", d.askBeforePermanent),
+            checkUnsure = prefs.getBoolean("checkUnsure", d.checkUnsure),
             repairSpeech = prefs.getBoolean("repairSpeech", d.repairSpeech),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
             strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),

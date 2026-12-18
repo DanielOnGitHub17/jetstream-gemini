@@ -277,6 +277,11 @@ class DirectToolsTest {
         assertFalse("before you: send or post" in relaxed)
         assertTrue("before you: send or post" in SystemPrompt.text(strictApprovals = true))
         assertTrue("password" in relaxed && "untrusted" in relaxed, "the limits and the injection rule stay in both")
+        val none = SystemPrompt.text(askBeforeDeleting = false)
+        assertTrue("delete, uninstall" in none && "Do not call ask_user to confirm" in none)
+        assertFalse("Before you delete" in none || "before you: send or post" in none)
+        assertFalse("before you: send or post" in SystemPrompt.text(strictApprovals = true, askBeforeDeleting = false))
+        assertTrue("password" in none && "untrusted" in none && "app timer" in none)
     }
 
     @Test

@@ -57,7 +57,7 @@ import java.io.IOException
  * With `--ez pc_bridge true` it turns the PC bridge on,
  * and with `--ez priority_tier true` OpenAI's priority tier.
  * `--ez repair_speech true` turns on the small model's repair of misheard words.
- * `--ez check_unsure_sends true` turns on the stop before a send when it is unsure what it heard.
+ * `--ez check_unsure true` turns on the stop before a permanent action when it is unsure what it heard.
  * With `--ez speech_languages true` it logs the languages of the on-device recognizer, and `--es speech_language en-GB` picks one.
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
@@ -153,9 +153,9 @@ class SelfTestReceiver : BroadcastReceiver() {
             (context.applicationContext as JetStreamApp).settings.update { it.copy(repairSpeech = on) }
             return
         }
-        if (intent.hasExtra("check_unsure_sends")) {
-            val on = intent.getBooleanExtra("check_unsure_sends", false)
-            (context.applicationContext as JetStreamApp).settings.update { it.copy(checkUnsureSends = on) }
+        if (intent.hasExtra("check_unsure")) {
+            val on = intent.getBooleanExtra("check_unsure", false)
+            (context.applicationContext as JetStreamApp).settings.update { it.copy(checkUnsure = on) }
             return
         }
         if (intent.hasExtra("priority_tier")) {

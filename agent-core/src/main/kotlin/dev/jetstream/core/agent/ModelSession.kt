@@ -57,7 +57,7 @@ data class StepTiming(
     val totalMs: Long get() = observeMs + replyMs + actMs + settleMs
 }
 
-enum class ModelErrorKind { AUTH, PERMISSION, RATE_LIMIT, OVERLOADED, NETWORK, BAD_REQUEST, SERVER, UNKNOWN }
+enum class ModelErrorKind { AUTH, PERMISSION, RATE_LIMIT, OVERLOADED, NETWORK, BAD_REQUEST, SERVER, TIMEOUT, UNKNOWN }
 
 class ModelException(val kind: ModelErrorKind, val userMessage: String, cause: Throwable? = null) :
     Exception(userMessage, cause)

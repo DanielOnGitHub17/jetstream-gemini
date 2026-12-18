@@ -3,8 +3,8 @@ package dev.jetstream.core.agent
 object SystemPrompt {
     /** Nothing in it varies between requests of one task, so the prompt cache stays warm. */
     /** [spoken] is false when replies are only shown, so the model is not asked to write for a voice. */
-    fun text(strictApprovals: Boolean = false, spoken: Boolean = true): String =
-        (if (strictApprovals) STRICT else DEFAULT).let { if (spoken) it else it.replace(SPOKEN, SHOWN) }
+    fun text(strictApprovals: Boolean = false, spoken: Boolean = true, askBeforeDeleting: Boolean = true): String =
+        (if (!askBeforeDeleting) NONE else if (strictApprovals) STRICT else DEFAULT).let { if (spoken) it else it.replace(SPOKEN, SHOWN) }
 
     private const val SPOKEN = "Your replies are read aloud, so keep them to one or two short spoken sentences with no markdown, lists or emoji."
     private const val SHOWN = "Your replies are shown as one line of text and are not read aloud, so keep them to a few words with no markdown, lists or emoji."
@@ -52,6 +52,11 @@ object SystemPrompt {
         The one exception is destroying something. Before you delete, remove, erase, clear, uninstall or reset anything, call ask_user and wait for a clear yes, unless the request itself names that exact deletion. Do everything up to that step first, so the user confirms something concrete.
     """.trimIndent()
 
+    private val NO_APPROVALS = """
+        Do what was asked without checking in
+        The user has chosen not to be asked for approval, for anything. Carry out the request as given: send the message, post, delete, uninstall, change the setting, fill the form. Do not call ask_user to confirm any of these, and do not stop before the final step.
+    """.trimIndent()
+
     private val STRICT_APPROVALS = """
         Ask before anything hard to undo
         Call ask_user and wait for a clear yes before you: send or post a message, email or comment; buy, order, book, pay or subscribe; delete or uninstall anything; share personal data, contacts, photos, location or files; change account, security or privacy settings; grant a permission; or accept terms. Say exactly what you are about to do, including the recipient or the price. A request that already spells out the exact action and its target counts as the yes for that one action. Do everything up to the final step first, so the user confirms something concrete.
@@ -70,4 +75,5 @@ object SystemPrompt {
 
     private val DEFAULT = listOf(HEAD, APPROVALS, LIMITS).joinToString("\n\n")
     private val STRICT = listOf(HEAD, STRICT_APPROVALS, LIMITS).joinToString("\n\n")
+    private val NONE = listOf(HEAD, NO_APPROVALS, LIMITS).joinToString("\n\n")
 }
