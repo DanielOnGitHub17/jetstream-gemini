@@ -2,11 +2,11 @@
 
 **Open-source Skydive for Android.**
 
-| Phone | Tablet, a real task |
+| Phone | Tablet, playing 2048 |
 | --- | --- |
-| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tablet-real-task.gif" width="600" alt="Full tablet screen: JetStream opens Settings, taps search, types bluetooth and stops with the results open, the flower showing each step"> |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/game-2048.gif" width="600" alt="Full tablet emulator screen: JetStream playing 2048 in Chrome, swiping the board with the touch trails showing, the score climbing to 1,944 with a 256 tile"> |
 
-*Left: the voice bar opening into the flower on a phone emulator. Right: a real task on a physical Pixel Tablet with GPT-6.1 Terra and Priority replies, "open Settings and search for bluetooth": three actions, 11 seconds, about $0.01. The account rows in Settings are blurred.*
+*Left: the voice bar opening into the flower on a phone emulator. Right: JetStream playing 2048 in Chrome on a tablet emulator with GPT-6.1 Terra and Priority replies, shown at 2× speed with the page's ads blurred. It planned several swipes per move and reached a score of 1,944 and a 256 tile in about two minutes.*
 
 Talk to your phone or tablet and watch it do the work.
 
@@ -100,6 +100,20 @@ Choose a provider in the setup checklist or under **Settings > Provider**. Each 
 | Anthropic (default) | Claude Fable 5.2 (default), Haiku 5.5, others in Settings | Fast mode available. Speed presets in Settings. |
 | OpenAI | GPT-6.1 Terra (default), GPT-6 Luna | Turn on **Priority replies** for noticeably quicker answers at a higher per-token price. Terra finished every benchmark task at about a seventh of Fable's cost. |
 | OpenRouter | Any model name; default `anthropic/claude-fable-5.2` | Replies are capped at 4,096 tokens. Only Claude models have been tried. |
+
+### Recommended models
+
+Best first, for speed and getting the task done. Numbers are from the four-task benchmark on an emulator (dark theme, a Settings search, Do Not Disturb, a timer), three runs each where it says 12; [docs/performance.md](docs/performance.md#models) has the runs. Terra with Priority was timed on today's build, the others on earlier builds, so totals are close but not exactly comparable.
+
+| # | Model | Tasks finished | Time for the 4 tasks | Cost for the 4 tasks | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **GPT-6.1 Terra, Priority replies on** | 12 of 12 | 58 s (most of it Do Not Disturb, 15 to 53 s); the quickest replies measured, 0.9 s each | about $0.04 (app estimate) | Recommended. Pick OpenAI and turn on Priority replies in Settings. |
+| 2 | Claude Fable 5.2, fast mode | 4 of 4 | 42 s | $0.57 | The "Fastest" preset. |
+| 3 | Claude Fable 5.2 | 12 of 12 | 46 to 52 s | about $0.35 | The app's default. |
+| 4 | GPT-6.1 Terra | 12 of 12 | 60 s | $0.05 | Same as 1 without the priority tier. |
+| 5 | Claude Sonnet 5.5 | 4 of 4 | 80 s | $0.16 | Reliable but slow. |
+| 6 | Claude Haiku 5.5 | 3 of 4 | 35 to 45 s | $0.02 | Quick, but sometimes stops before the job is done. The "Economy" preset. |
+| 7 | GPT-6 Luna | 11 of 12 | 108 s | $0.02 | Cheapest, slowest, wanders more. |
 
 Optional OpenAI extras, all off by default: speech recognition with `gpt-transcribe`, a "work out misheard words" pass, and the experimental **GPT-Live** voice engine that replaces the device's recognizer and voice. Each needs an OpenAI key.
 

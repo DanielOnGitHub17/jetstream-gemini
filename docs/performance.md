@@ -283,6 +283,24 @@ before the direct commands below existed. OpenAI was reached directly with an Op
 
 Fable stays the default. Terra is a sound choice when cost matters.
 
+### GPT-6.1 Terra with Priority replies
+
+18 December 2026, the Pixel Tablet emulator, the build with direct commands and the shorter conversation, reasoning
+low, Priority replies on, instant commands off, three runs of the four tasks.
+
+| Task | Runs (s) | Requests | Verified | Cost per run (app estimate) |
+| --- | --- | --- | --- | --- |
+| dark theme | 6.6, 7.2, 6.5 | 3 | 3 of 3 | $0.01 |
+| search | 11.1, 10.1, 9.5 | 4 | 3 of 3 | $0.01 |
+| Do Not Disturb on, then off | 53.0, 14.9, 34.1 | 5 to 10 | 3 of 3 | $0.01 to $0.03 |
+| timer | 7.7, 6.7, 6.6 | 3 | 3 of 3 | $0.01 |
+| **Per set of 4** | **58.0 s mean** | **18** | **12 of 12** | **$0.04** |
+
+Per request (mean of 54): first byte 381 ms, full reply 863 ms, against 1.4 s for Terra without Priority and 2.1 s
+for Fable above. Do Not Disturb takes most of the time and varies most: two of the runs spent 16 s and 35 s acting
+on that screen's unlabelled button. The cost line is the app's estimate from list prices and may not include
+OpenAI's Priority price.
+
 ## Direct commands
 
 Some things need no screen at all. `set_system` (Do Not Disturb, flashlight, brightness, three
