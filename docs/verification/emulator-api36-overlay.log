@@ -1,0 +1,41 @@
+Overlay check on the Android emulator, 18 December 2026.
+Device: emulator 37.3.10, AVD "pixel_8" profile (1080x2400, 420 dpi), system image android-36 google_apis arm64-v8a,
+GPU mode host (Apple silicon). Debug build of claude/skydive-overlay-9c37e7. Not a physical phone or tablet.
+
+States were driven with the debug receiver, for example:
+  adb shell am broadcast -a dev.jetstream.app.SELF_TEST -n dev.jetstream.app/.debug.SelfTestReceiver --es overlay working
+Captures: emulator-api36-overlay-states.jpg (AGSL shader), -states-canvas.jpg (the Android 11-12 Canvas painter,
+forced with --ez canvas true), -open.jpg (idle bar to listening, 15 fps), -interrupted.jpg (a task started and ended
+300 ms later, then the rest hold and collapse), -close.jpg (resting flower to idle bar).
+
+Frame drops: ten rounds of idle -> listening (with a voice level) -> working -> resting -> confirming -> idle,
+counted with `dumpsys gfxinfo dev.jetstream.app` after a reset.
+
+                    frames  janky          50th  90th  95th  99th  gpu 50th  gpu 90th
+  AGSL shader        3999   69 (1.73%)     20ms  23ms  25ms  34ms    17ms      19ms
+  Canvas painter     4002   87 (2.17%)     21ms  25ms  29ms  48ms    17ms      19ms
+  System UI shade     469   35 (7.46%)     19ms  23ms   -    48ms    16ms      19ms   (baseline: six expand/collapse
+                                                                                       of the notification shade)
+
+The emulator's GPU translation puts every app at about 17 ms of GPU time a frame, System UI included, so the
+90th percentile cannot meet the 16 ms target here for any app. The overlay's janky share is under the 5% target
+and under System UI's own on the same emulator. The shader is no costlier than the Canvas painter.
+Device numbers are still to be taken (docs/overlay.md, tablet checklist step 13).
+
+Frames while nothing moves (5 s each, counted after the state had settled):
+  idle bar 0, resting flower 0, offer 0; working, listening and confirming about 60 a second, from the breathing.
+  With animator_duration_scale 0: working 0, listening with a steady voice level 0 (bars hold at the level).
+  Before the fix in this commit the idle bar drew about 54 a second after any task, from a breathing fade that
+  was restarted every frame and so never ended.
+
+Captures the model sees (custom self-test script of screenshot calls, image pulled from last-screenshot.jpg):
+02:36:07.590 I JetStream: SELFTEST start
+02:36:07.779 D JetStream: screenshot took 153 ms, 41363 bytes
+02:36:07.828 I JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 21 elements, foreground com.google.android.apps.nexuslauncher
+02:36:07.833 I JetStream: SELFTEST step 1 screenshot {} -> ok: Screenshot attached.
+02:36:14.256 I JetStream: SELFTEST step 1 open_app {name=Settings} -> ok: Opened Settings.
+02:36:14.805 D JetStream: screenshot took 116 ms, 60770 bytes
+02:36:14.832 I JetStream: SELFTEST observed screenshot 605x1344 of display 1080x2400, 36 elements, foreground com.android.settings
+02:36:14.834 I JetStream: SELFTEST step 2 screenshot {} -> ok: Screenshot attached.
+  The first was taken about 190 ms into the flower opening; neither image shows the bar, flower or pill, and a
+  screen recording made at the same time shows the overlay gone for the capture and back after it.

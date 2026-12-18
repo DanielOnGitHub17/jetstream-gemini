@@ -17,6 +17,8 @@ import dev.jetstream.core.agent.AgentConfig
 import dev.jetstream.core.agent.Effort
 import dev.jetstream.core.agent.Provider
 import dev.jetstream.app.service.JetStreamAccessibilityService
+import dev.jetstream.app.overlay.OverlayScene
+import dev.jetstream.app.overlay.motion.Signals
 import dev.jetstream.core.agent.ElementFormatter
 import dev.jetstream.core.screen.CoordinateMapper
 import dev.jetstream.core.screen.ScreenshotSizer
@@ -60,6 +62,9 @@ import java.io.IOException
  * With `--ez import_key true` it saves the API key found in `api-key.txt` in that directory, deletes
  * the file and selects the Claude engine; add `--es provider openrouter` for an OpenRouter key.
  * The key is never logged.
+ * With `--es overlay working` (or idle, listening, resting, confirming, offer) it shows that overlay state with
+ * nothing behind it, `--ef level 6` feeds the waveform a loudness in dB, and `--ez canvas true` draws the glass
+ * the way Android 11 and 12 do. The next change in the real state replaces what it shows.
  */
 class SelfTestReceiver : BroadcastReceiver() {
     private fun configure(context: Context, intent: Intent) {
@@ -82,6 +87,23 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun previewOverlay(intent: Intent) {
+        val overlay = JetStreamAccessibilityService.connected.value?.overlay ?: return
+        if (intent.hasExtra("canvas")) overlay.useShader(!intent.getBooleanExtra("canvas", false))
+        intent.getStringExtra("overlay")?.let { name ->
+            val scene = when (name) {
+                "listening" -> OverlayScene(Signals(listening = true, voiced = true), "Listening")
+                "working" -> OverlayScene(Signals(busy = true, listening = true), "Working")
+                "resting" -> OverlayScene(Signals(busy = true, paused = true), "Paused")
+                "confirming" -> OverlayScene(Signals(busy = true, confirming = true), "Remove the saved network Home?")
+                "offer" -> OverlayScene(Signals(offer = true), "", offer = "turn the lights off")
+                else -> OverlayScene(Signals(), "")
+            }
+            overlay.render(scene)
+        }
+        if (intent.hasExtra("level")) overlay.level(intent.getFloatExtra("level", 0f))
+    }
+
     private fun provider(intent: Intent): Provider? =
         intent.getStringExtra("provider")?.let { name -> Provider.entries.firstOrNull { it.name.equals(name, true) } }
 
@@ -98,6 +120,10 @@ class SelfTestReceiver : BroadcastReceiver() {
         }
         if (intent.getBooleanExtra("live_stop", false)) {
             runtime.stop()
+            return
+        }
+        if (intent.hasExtra("overlay") || intent.hasExtra("level") || intent.hasExtra("canvas")) {
+            previewOverlay(intent)
             return
         }
         if (intent.hasExtra("offer")) {

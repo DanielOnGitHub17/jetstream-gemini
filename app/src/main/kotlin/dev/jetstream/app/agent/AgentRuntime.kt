@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
 import dev.jetstream.app.BuildConfig
+import dev.jetstream.app.overlay.OverlayScene
+import dev.jetstream.app.overlay.motion.Signals
 import dev.jetstream.app.service.JetStreamAccessibilityService
 import dev.jetstream.app.settings.AppSettings
 import dev.jetstream.app.settings.Engine
@@ -111,6 +113,22 @@ data class RuntimeState(
     val offer: String? = null,
 ) {
     val busy: Boolean get() = phase == Phase.THINKING || phase == Phase.ACTING || phase == Phase.ASKING
+
+    /** What the overlay shows: the state it is in, the words on it, the checklist and any offer. */
+    fun scene() = OverlayScene(
+        Signals(
+            busy = busy,
+            asking = phase == Phase.ASKING && confirming == null,
+            confirming = confirming != null,
+            paused = paused,
+            listening = phase == Phase.LISTENING || hearing,
+            voiced = voiced,
+            offer = offer != null,
+        ),
+        label = pillText,
+        steps = if (showText) plan else emptyList(),
+        offer = offer,
+    )
 
     /** What the pill says. With text hidden it names the state and nothing that was said. */
     val pillText: String
@@ -228,10 +246,10 @@ class AgentRuntime(
     private var live: LiveVoice? = null
 
     init {
+        voiceIn.onLevel = { db -> JetStreamAccessibilityService.connected.value?.overlay?.level(db) }
         scope.launch {
             state.collect { s ->
-                JetStreamAccessibilityService.connected.value?.overlay
-                    ?.render(s.pillText, s.busy, s.phase == Phase.LISTENING || s.hearing, s.confirming != null, if (s.showText) s.plan else emptyList(), s.offer)
+                JetStreamAccessibilityService.connected.value?.overlay?.render(s.scene())
             }
         }
         scope.launch {
