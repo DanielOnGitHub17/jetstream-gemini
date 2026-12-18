@@ -484,6 +484,7 @@ class AgentLoop(
         var turn = first
         var early = ahead
         var steps = 0
+        var drawingSteps = 0
         var round = 0
         while (true) {
             owed = turn.toolResults
@@ -537,7 +538,11 @@ class AgentLoop(
             // From here until the next request is accepted, a stop must still leave these answered.
             owed = results
             val actMs = clock() - actStart
-            if (steps >= config.stepCap) {
+            if (reply.toolCalls.all { it.name in STROKES || it.name == ToolCatalog.UPDATE_PLAN } && reply.toolCalls.any { it.name in STROKES }) {
+                drawingSteps++
+            }
+            // A picture takes many strokes, so turns that only draw get up to as many steps again.
+            if (steps >= config.stepCap + minOf(drawingSteps, config.stepCap)) {
                 timed(actMs, 0)
                 return AgentOutcome.StepLimit(steps)
             }
@@ -712,6 +717,7 @@ class AgentLoop(
             ToolCatalog.SET_ALARM, ToolCatalog.PRESS_KEY, ToolCatalog.SET_SYSTEM, ToolCatalog.MEDIA_KEY, ToolCatalog.SET_CLIPBOARD,
             ToolCatalog.WAIT, ToolCatalog.UPDATE_PLAN,
         )
+        private val STROKES = setOf(ToolCatalog.MULTI_TOUCH, ToolCatalog.DRAG)
         private const val MAX_UNHEARD = 5
         private const val SPOKE = "the user spoke"
         const val REPEATED = "Done, the same way as last time."

@@ -20,6 +20,7 @@ import dev.jetstream.core.screen.Size
 import dev.jetstream.core.tools.AgentAction
 import dev.jetstream.core.tools.ImagePoint
 import dev.jetstream.core.tools.ParseResult
+import dev.jetstream.core.tools.StrokeSpec
 import dev.jetstream.core.tools.ToolCall
 import dev.jetstream.core.tools.ToolCatalog
 import dev.jetstream.core.tools.ToolInputParser
@@ -48,6 +49,10 @@ private class StubbornDevice : DeviceController {
     val handOffs = mutableListOf<String?>()
     var onRead: () -> Unit = {}
 
+    /** A canvas: a stroke leaves a light line from (290,150) to (310,400) that a quick look over the screen misses. */
+    var canvas = false
+    private var lines = 0
+
     private fun press(how: String) {
         pressed += how
         if (how in reactsTo) {
@@ -61,12 +66,22 @@ private class StubbornDevice : DeviceController {
     override suspend fun currentPackage() = "com.google.android.gm"
     override fun screenChanges() = if (canTell) changes else -1
 
-    override suspend fun screenshot(target: Size, jpegQuality: Int) = Screenshot(byteArrayOf(drawn.toByte()), target, Size(1000, 800))
+    override suspend fun screenshot(target: Size, jpegQuality: Int) =
+        Screenshot(byteArrayOf(drawn.toByte(), lines.toByte()), target, Size(1000, 800))
 
     override suspend fun pixels(shot: Screenshot, area: PixelArea): IntArray? =
-        if (!canTell) null else IntArray(area.width * area.height) { shot.jpeg[0].toInt() * 0x404040 }
+        if (!canTell) null else IntArray(area.width * area.height) { i ->
+            val x = area.left + i % area.width
+            val y = area.top + i / area.width
+            val ink = shot.jpeg[1] > 0 && x in 298..302 && y in 150..400
+            shot.jpeg[0].toInt() * 0x404040 + if (ink) 0x141414 else 0
+        }
 
     override suspend fun dispatch(gesture: Gesture): Boolean {
+        if (canvas && gesture.strokes.any { it.points.size > 1 }) {
+            lines++
+            return true
+        }
         val stroke = gesture.strokes.single()
         press(if (stroke.points.size > 1) "swipe" else if (stroke.durationMs > 100) "slow tap" else "tap")
         return true
@@ -233,6 +248,36 @@ class BlockedTapTest {
         assertEquals(AgentAction.AskUserToTap("Other account", null), (none as ParseResult.Ok).action)
         val some = parser.parse(ToolCall("2", ToolCatalog.ASK_USER_TO_TAP, mapOf("label" to "Other account", "x" to 300, "y" to 150)))
         assertEquals(ImagePoint(300.0, 150.0), ((some as ParseResult.Ok).action as AgentAction.AskUserToTap).at)
+    }
+
+    @Test
+    fun `a light line drawn on a canvas counts as a change, where it was drawn`() = runTest {
+        device.canvas = true
+        look = device.screenshot(Size(1000, 800), 80)
+        val line = AgentAction.MultiTouch(listOf(StrokeSpec(listOf(ImagePoint(300.0, 150.0), ImagePoint(300.0, 400.0)), 0, 400)))
+        val outcome = executor.execute(line, mapper)
+        assertFalse(outcome.isError, outcome.message)
+        assertTrue("changed" in outcome.message)
+    }
+
+    @Test
+    fun `a faint change away from the stroke is not taken for its line`() = runTest {
+        device.canvas = true
+        look = device.screenshot(Size(1000, 800), 80)
+        val outcome = executor.execute(AgentAction.Swipe(ImagePoint(700.0, 600.0), ImagePoint(900.0, 700.0), 300), mapper)
+        assertTrue(outcome.isError, outcome.message)
+    }
+
+    @Test
+    fun `slight changes count only inside a stroke's box, and a few stray pixels do not`() {
+        val blank = IntArray(10_000) { 0xFCFCFC }
+        assertFalse(Pictures.faint(blank, blank.copyOf()))
+        val light = blank.copyOf().also { for (i in 0 until 40) it[i * 100] = 0xE6E6E6 }
+        assertFalse(Pictures.differ(blank, light))
+        assertTrue(Pictures.faint(blank, light))
+        val speck = blank.copyOf().also { for (i in 0 until 3) it[i] = 0xE6E6E6 }
+        assertFalse(Pictures.faint(blank, speck))
+        assertEquals(PixelArea(76, 126, 248, 298), Pictures.around(listOf(ImagePoint(100.0, 400.0), ImagePoint(300.0, 150.0))))
     }
 
     @Test

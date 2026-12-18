@@ -51,9 +51,13 @@ class ToolExecutor(
             is AgentAction.DoubleTap -> gesture(mapper, "double tap") { Gestures.doubleTap(it.point(action.at)) }
             is AgentAction.LongPress -> mapper?.let { press(it.point(action.at), action.durationMs) } ?: NO_MAPPER
             is AgentAction.Swipe ->
-                gesture(mapper, "swipe") { Gestures.swipe(it.point(action.from), it.point(action.to), action.durationMs) }
+                gesture(mapper, "swipe", listOf(action.from, action.to)) {
+                    Gestures.swipe(it.point(action.from), it.point(action.to), action.durationMs)
+                }
             is AgentAction.Drag ->
-                gesture(mapper, "drag") { Gestures.drag(it.point(action.from), it.point(action.to), action.holdMs) }
+                gesture(mapper, "drag", listOf(action.from, action.to)) {
+                    Gestures.drag(it.point(action.from), it.point(action.to), action.holdMs)
+                }
             is AgentAction.Pinch -> gesture(mapper, "pinch") {
                 Gestures.pinch(
                     it.point(action.center),
@@ -62,7 +66,7 @@ class ToolExecutor(
                     it.displayBounds,
                 )
             }
-            is AgentAction.MultiTouch -> gesture(mapper, "touch") { m ->
+            is AgentAction.MultiTouch -> gesture(mapper, "touch", action.strokes.flatMap { it.points }) { m ->
                 Gesture(action.strokes.map { s -> Stroke(s.points.map { m.point(it) }, s.startMs, s.durationMs) })
             }
             is AgentAction.TypeText -> typeText(action)
@@ -366,7 +370,13 @@ class ToolExecutor(
         return ToolOutcome("Scrolled $MAX_SCROLLS times without finding \"${action.text}\".", isError = true)
     }
 
-    private suspend fun gesture(mapper: CoordinateMapper?, name: String, build: (CoordinateMapper) -> Gesture): ToolOutcome {
+    /** [drawn] are the points a stroke goes over, where a faint line on a canvas still counts as a change. */
+    private suspend fun gesture(
+        mapper: CoordinateMapper?,
+        name: String,
+        drawn: List<ImagePoint> = emptyList(),
+        build: (CoordinateMapper) -> Gesture,
+    ): ToolOutcome {
         if (mapper == null) return NO_MAPPER
         val gesture = try {
             build(mapper)
@@ -376,7 +386,7 @@ class ToolExecutor(
         val before = if (checking) check.before(lastLook()) else null
         lastTouched = gesture.strokes.firstOrNull()?.points?.firstOrNull() ?: lastTouched
         if (!device.dispatch(gesture)) return ToolOutcome("The system did not perform the $name.", isError = true)
-        return when (before?.let { check.changed(it) }) {
+        return when (before?.let { check.changed(it, drawnIn = Pictures.around(drawn)) }) {
             true -> ToolOutcome("Did the $name; the screen changed.")
             null -> ToolOutcome("Did the $name. Check the next screenshot to see what it did.")
             false -> ToolOutcome(

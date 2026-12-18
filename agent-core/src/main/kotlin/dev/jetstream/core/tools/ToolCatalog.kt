@@ -248,7 +248,9 @@ object ToolCatalog {
         ToolSpec(
             MULTI_TOUCH,
             "Generic multi-finger gesture for anything the other tools cannot express (rotation, " +
-                "three-finger swipes). Each stroke is one finger following its points in order.",
+                "three-finger swipes), and for drawing. Each stroke is one finger following its points in order; " +
+                "strokes whose times overlap are fingers down together, so to draw separate lines start each " +
+                "stroke after the previous one ends.",
             obj(
                 "strokes" to mapOf(
                     "type" to "array",

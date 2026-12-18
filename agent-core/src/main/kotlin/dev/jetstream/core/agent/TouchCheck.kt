@@ -3,6 +3,7 @@ package dev.jetstream.core.agent
 import dev.jetstream.core.device.DeviceController
 import dev.jetstream.core.device.PixelArea
 import dev.jetstream.core.device.Screenshot
+import dev.jetstream.core.tools.ImagePoint
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -25,8 +26,14 @@ class TouchCheck(private val device: DeviceController) {
      * True once the screen has changed since [before], false when it stayed the same for [waitMs], and null when this
      * device gives nothing to tell by: no change reports and no picture to compare with. With [reportsCount] false a
      * change report alone is not enough, which is for waits long enough that an app's own updates would come in.
+     * [drawnIn] is the part of the picture a stroke went over, looked at closely so a faint line counts.
      */
-    suspend fun changed(before: ScreenBefore, waitMs: Long = WAIT_MS, reportsCount: Boolean = true): Boolean? {
+    suspend fun changed(
+        before: ScreenBefore,
+        waitMs: Long = WAIT_MS,
+        reportsCount: Boolean = true,
+        drawnIn: PixelArea? = null,
+    ): Boolean? {
         if (before.signature == null) return null
         if (before.picture == null && before.changes < 0) {
             device.awaitIdle(POLL_MS, waitMs)
@@ -57,7 +64,10 @@ class TouchCheck(private val device: DeviceController) {
         } catch (e: Exception) {
             return if (before.changes < 0) null else device.screenChanges() > before.changes
         }
-        return quietly { Pictures.differ(device, picture, now) } ?: (if (before.changes < 0) null else device.screenChanges() > before.changes)
+        val differs = quietly {
+            Pictures.differ(device, picture, now)?.let { it || (drawnIn != null && Pictures.faintIn(device, picture, now, drawnIn) == true) }
+        }
+        return differs ?: (if (before.changes < 0) null else device.screenChanges() > before.changes)
     }
 
     /** A list that cannot be read is taken as changed: nothing is pressed again on a screen that is not known. */
@@ -107,6 +117,35 @@ object Pictures {
         return sampled > 0 && changed >= maxOf(MIN_CHANGED, sampled / CHANGED_ONE_IN)
     }
 
+    /** True when a few pixels in [area] changed even slightly, as a thin light line does on a canvas. */
+    suspend fun faintIn(device: DeviceController, a: Screenshot, b: Screenshot, area: PixelArea): Boolean? {
+        if (a.imageSize != b.imageSize) return true
+        val left = area.left.coerceIn(0, a.imageSize.width)
+        val top = area.top.coerceIn(0, a.imageSize.height)
+        val width = (area.left + area.width).coerceIn(left, a.imageSize.width) - left
+        val height = (area.top + area.height).coerceIn(top, a.imageSize.height) - top
+        if (width == 0 || height == 0) return false
+        val inside = PixelArea(left, top, width, height)
+        val one = device.pixels(a, inside) ?: return null
+        val two = device.pixels(b, inside) ?: return null
+        return faint(one, two)
+    }
+
+    fun faint(one: IntArray, two: IntArray): Boolean {
+        if (one.size != two.size) return true
+        var changed = 0
+        for (i in one.indices) if (distance(one[i], two[i]) > FAINT_NOISE && ++changed >= FAINT_CHANGED) return true
+        return false
+    }
+
+    /** The box around a stroke's points, with room for the line's width. */
+    fun around(points: List<ImagePoint>): PixelArea? {
+        if (points.isEmpty()) return null
+        val left = points.minOf { it.x }.toInt() - STROKE_MARGIN
+        val top = points.minOf { it.y }.toInt() - STROKE_MARGIN
+        return PixelArea(left, top, points.maxOf { it.x }.toInt() + STROKE_MARGIN - left, points.maxOf { it.y }.toInt() + STROKE_MARGIN - top)
+    }
+
     private fun distance(p: Int, q: Int): Int =
         maxOf(abs((p shr 16 and 0xFF) - (q shr 16 and 0xFF)), abs((p shr 8 and 0xFF) - (q shr 8 and 0xFF)), abs((p and 0xFF) - (q and 0xFF)))
 
@@ -115,4 +154,9 @@ object Pictures {
     private const val NOISE = 60
     private const val MIN_CHANGED = 6
     private const val CHANGED_ONE_IN = 50_000
+
+    // A screen captured twice encodes the same, so inside a stroke's box a small change is the stroke.
+    private const val FAINT_NOISE = 12
+    private const val FAINT_CHANGED = 8
+    private const val STROKE_MARGIN = 24
 }
