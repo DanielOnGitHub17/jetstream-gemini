@@ -175,7 +175,8 @@ class UtteranceCollector(
         if (from == null) {
             if (loudRun >= SURGE_MIN_MS) surgeFrom = length - loudRun
         } else if (softRun >= SURGE_END_MS || length - from >= SURGE_LONGEST_MS) {
-            surged = from
+            // One still waiting to be looked at is kept, so the look takes in both.
+            surged = surged ?: from
             surgeFrom = null
             loudRun = 0
         }

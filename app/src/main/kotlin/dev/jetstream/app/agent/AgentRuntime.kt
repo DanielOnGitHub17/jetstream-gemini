@@ -452,7 +452,7 @@ class AgentRuntime(
             is BargeIn.Call.Check -> {
                 Log.i(TAG, "barge-in: a voice rose over the sound; sorting its words: ${if (BuildConfig.DEBUG) "\"${call.words}\"" else "${call.words.split(' ').size} words"}")
                 scope.launch {
-                    hear(Utterance(call.words, voice = voice.since(heardAt - QUICK_LOOKBACK_MS)), unsure = true)
+                    hear(Utterance(call.words, voice = voice.since(heardAt - QUICK_LOOKBACK_MS), amidSound = true), unsure = true)
                 }
             }
             BargeIn.Call.Nothing -> Unit
@@ -504,6 +504,17 @@ class AgentRuntime(
         val agent = running
         // Words already acted on while the sound went on are not acted on again; a line the song has sung before is not an order.
         val said = bargeIn.unacted(heardText)
+        // Checked before lyrics, since a stop said over a song lands in a sentence that is mostly the song's.
+        val command = if (task?.isActive == true && amid && said.isNotBlank()) bargeIn.commandIn(said) else null
+        if (command == BargeIn.Call.Stop) {
+            Log.i(TAG, "barge-in: stop heard in a sentence passed on from the sound")
+            attention.stopped()
+            stop(endVoice = false)
+            resumeListening()
+            agent?.userSpeaking(false)
+            return
+        }
+        if (command == BargeIn.Call.Pause) running?.pause()
         val lyric = task?.isActive == true && amid && said.isNotBlank() && bargeIn.lyric(said)
         if (said.isBlank() || lyric) {
             Log.i(TAG, "heard: ignored (${if (lyric) "a line heard earlier in the same sound: lyrics" else "already acted on while it was said"})")

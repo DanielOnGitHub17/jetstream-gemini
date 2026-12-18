@@ -211,6 +211,22 @@ class BlockedTapTest {
     }
 
     @Test
+    fun `an app updating itself while the user is asked is not taken for their tap`() = runTest {
+        device.onRead = { device.changes++ }
+        val outcome = executor.execute(AgentAction.AskUserToTap("Other account", ImagePoint(300.0, 150.0)), mapper)
+        assertTrue(outcome.isError, outcome.message)
+        assertTrue("theirs to do" in outcome.message)
+    }
+
+    @Test
+    fun `the element list is read only when the system reports a change`() = runTest {
+        var reads = 0
+        device.onRead = { reads++ }
+        executor.execute(onAccount, mapper)
+        assertTrue(reads <= 3 * device.pressed.size, "$reads reads for ${device.pressed.size} presses")
+    }
+
+    @Test
     fun `ask_user_to_tap reads -1 as no position`() {
         val parser = ToolInputParser(Size(1000, 800))
         val none = parser.parse(ToolCall("1", ToolCatalog.ASK_USER_TO_TAP, mapOf("label" to "Other account", "x" to -1, "y" to -1)))

@@ -43,6 +43,13 @@ class BargeIn(private val clock: () -> Long = { System.nanoTime() / 1_000_000 })
         return call
     }
 
+    /** A stop, or else a protest, anywhere in [sentence], heard whole from sound that went on without a pause. */
+    fun commandIn(sentence: String): Call? {
+        val now = clock()
+        val found = clauses(sentence).mapNotNull { command(it, now) }
+        return found.firstOrNull { it == Call.Stop } ?: found.firstOrNull()
+    }
+
     private fun command(clause: List<String>, now: Long): Call? {
         val said = clause.joinToString(" ")
         val kind = when {

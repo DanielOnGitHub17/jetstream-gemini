@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
 import android.util.Log
+import dev.jetstream.app.BuildConfig
 import dev.jetstream.core.openai.OpenAiTranscriber
 import dev.jetstream.core.voice.PhraseEnd
 import dev.jetstream.core.voice.UtteranceCollector
@@ -95,7 +96,7 @@ class OpenAiEars(
                 runCatching { transcriber.transcribe(pcm, RATE, words) }.onSuccess { text ->
                     Log.i(TAG, "ears: quick look (%s) at %.1f s of sound, %d ms of audio, words in %d ms".format(
                         if (rose) "a voice rose" else "every ${QUICK_EVERY_MS / 1000.0} s", at / 1000.0, pcm.size * 1000 / RATE, SystemClock.elapsedRealtime() - asked,
-                    ))
+                    ) + if (BuildConfig.DEBUG) ": \"${text.takeLast(QUICK_SHOWN)}\"" else "")
                     if (text.isNotBlank()) withContext(Dispatchers.Main) { onQuick(text, rose) }
                 }
                 Unit
@@ -116,8 +117,8 @@ class OpenAiEars(
                 }
                 val event = collector.add(frame)
                 if (collector.isOpen && quickLooks()) {
-                    collector.takeSurge()?.let { samples ->
-                        if (risen?.isActive != true) risen = quickLook(collector.tail(samples * 1000L / RATE), rose = true, CoroutineScope(coroutineContext))
+                    if (risen?.isActive != true) collector.takeSurge()?.let { samples ->
+                        risen = quickLook(collector.tail(samples * 1000L / RATE), rose = true, CoroutineScope(coroutineContext))
                     }
                     if (collector.soundMs >= QUICK_FROM_MS && collector.soundMs - lookedAt >= QUICK_EVERY_MS && looking?.isActive != true) {
                         lookedAt = collector.soundMs
@@ -259,7 +260,8 @@ class OpenAiEars(
         const val REST_MS = 60_000L
         const val LONGEST_MS = 30_000L
         const val QUICK_FROM_MS = 1_500L
-        const val QUICK_EVERY_MS = 1_500L
-        const val QUICK_WINDOW_MS = 2_500L
+        const val QUICK_EVERY_MS = 1_000L
+        const val QUICK_WINDOW_MS = 2_000L
+        private const val QUICK_SHOWN = 80
     }
 }
