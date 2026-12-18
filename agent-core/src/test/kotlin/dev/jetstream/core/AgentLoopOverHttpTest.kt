@@ -134,7 +134,9 @@ class AgentLoopOverHttpTest {
         val results = third[4]["content"]
         assertEquals(listOf("toolu_02", "toolu_03"), results.map { it["tool_use_id"].asText() })
         assertEquals(listOf("text"), results[0]["content"].types(), "only the last result carries the screenshot")
-        assertEquals(listOf("text", "image", "text"), results[1]["content"].types())
+        // The fake screen never changes, so the tap is pointed out as having done nothing.
+        assertEquals(listOf("text", "image", "text", "text"), results[1]["content"].types())
+        assertTrue("changed nothing" in results[1]["content"][3]["text"].asText())
 
         assertEquals(3, used.size)
         assertEquals(Usage(inputTokens = 2100, cacheReadTokens = 1800, outputTokens = 40), used.first())

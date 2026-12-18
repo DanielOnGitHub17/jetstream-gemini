@@ -63,6 +63,17 @@ class UtteranceCollectorTest {
         assertEquals("Began", run(collector, voice(1000)).first()::class.simpleName)
     }
 
+    @Test
+    fun `audio whose words were passed on is let go, and the stretch goes on with the rest`() {
+        val collector = UtteranceCollector(rate, holdMs = 1500)
+        val looks = run(collector, room(500), voice(6000)).filterIsInstance<Event.GoingOn>()
+        collector.trim(looks.single().pcm.size)
+        val end = run(collector, voice(2000), room(2000)).last()
+        assertTrue(end is Event.Ended)
+        // What was said after the look, 900 ms of the first stretch and 2 s more, and the hold.
+        assertEquals(900 + 2000 + 1500, end.ms())
+    }
+
     private fun sound(ms: Int, amplitude: Int, hz: Int = 330) =
         List(ms / 20) { n -> ShortArray(frame) { i -> (amplitude * sin(2 * PI * hz * (n * frame + i) / rate)).toInt().toShort() } }
 
