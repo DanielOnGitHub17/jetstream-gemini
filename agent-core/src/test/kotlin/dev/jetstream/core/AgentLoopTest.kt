@@ -92,6 +92,18 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `turns that only draw get extra steps, up to the cap again`() = runTest {
+        fun stroke(id: String) = ToolCall(
+            id, "multi_touch",
+            mapOf("strokes" to listOf(mapOf("points" to listOf(mapOf("x" to 10, "y" to 10), mapOf("x" to 60, "y" to 60)), "start_ms" to 0, "duration_ms" to 300))),
+        )
+        val turns = listOf(tools(tap("a"))) + (1..6).map { tools(stroke("s$it")) } + done("A picture.")
+        val loop = AgentLoop(device, ScriptedModelSession(turns), AgentConfig(stepCap = 2))
+        assertEquals(AgentOutcome.StepLimit(4), loop.run("draw a cat"))
+        assertEquals(4, device.gestures.size)
+    }
+
+    @Test
     fun `stops at the step cap and answers the last tool calls on the next request`() = runTest {
         val session = ScriptedModelSession(listOf(tools(tap("a")), tools(tap("b")), done("continued")))
         val loop = AgentLoop(device, session, AgentConfig(stepCap = 2))
