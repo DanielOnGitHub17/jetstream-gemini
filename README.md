@@ -101,6 +101,20 @@ Choose a provider in the setup checklist or under **Settings > Provider**. Each 
 | OpenAI | GPT-6.1 Terra (default), GPT-6 Luna | Turn on **Priority replies** for noticeably quicker answers at a higher per-token price. Terra finished every benchmark task at about a seventh of Fable's cost. |
 | OpenRouter | Any model name; default `anthropic/claude-fable-5.2` | Replies are capped at 4,096 tokens. Only Claude models have been tried. |
 
+### Recommended models
+
+Best first, for speed and getting the task done. Numbers are from the four-task benchmark on an emulator (dark theme, a Settings search, Do Not Disturb, a timer); [docs/performance.md](docs/performance.md#models) has the runs.
+
+| # | Model | Tasks finished | Time for the 4 tasks | Cost for the 4 tasks | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **GPT-6.1 Terra, Priority replies on** | 12 of 12 without Priority | not yet timed on the 4 tasks; the quickest replies measured, first byte about 0.6 s a step | about $0.05 plus OpenAI's Priority price | Recommended. Pick OpenAI and turn on Priority replies in Settings. |
+| 2 | Claude Fable 5.2, fast mode | 4 of 4 | 42 s | $0.57 | The "Fastest" preset. |
+| 3 | Claude Fable 5.2 | 12 of 12 | 46 to 52 s | about $0.35 | The app's default. |
+| 4 | GPT-6.1 Terra | 12 of 12 | 60 s | $0.05 | Same as 1 without the priority tier. |
+| 5 | Claude Sonnet 5.5 | 4 of 4 | 80 s | $0.16 | Reliable but slow. |
+| 6 | Claude Haiku 5.5 | 3 of 4 | 35 to 45 s | $0.02 | Quick, but sometimes stops before the job is done. The "Economy" preset. |
+| 7 | GPT-6 Luna | 11 of 12 | 108 s | $0.02 | Cheapest, slowest, wanders more. |
+
 Optional OpenAI extras, all off by default: speech recognition with `gpt-transcribe`, a "work out misheard words" pass, and the experimental **GPT-Live** voice engine that replaces the device's recognizer and voice. Each needs an OpenAI key.
 
 After every task the app shows the tokens used and an estimated cost.
