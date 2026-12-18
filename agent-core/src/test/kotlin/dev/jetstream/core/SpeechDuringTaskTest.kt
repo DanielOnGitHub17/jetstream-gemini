@@ -135,6 +135,26 @@ class SpeechDuringTaskTest {
     }
 
     @Test
+    fun `a protest heard in sound that goes on holds one more step, and never for good`() = runTest {
+        lateinit var loop: AgentLoop
+        var steps = 0
+        loop = loop(StepSession(listOf(tools(tap("a")), tools(tap("b")), tools(tap("c")), done("Done."))) {
+            if (++steps == 1) loop.userSpeaking(true) else if (steps == 2) loop.holdForProtest()
+        })
+        val task = async { loop.run("tap three things") }
+
+        advanceTimeBy(4001)
+        runCurrent()
+        assertEquals(1, device.gestures.size, "the protest held the step after it")
+        advanceTimeBy(4001)
+        runCurrent()
+        assertEquals(3, device.gestures.size, "and once that hold ran out, nothing more held")
+        assertEquals(2, events.count { it == AgentEvent.HeldForSpeech })
+        advanceUntilIdle()
+        assertIs<AgentOutcome.Completed>(task.await())
+    }
+
+    @Test
     fun `an utterance cancels the reply that is streaming and the same turn is sent again with it`() = runTest {
         val session = SlowSession(ArrayDeque(listOf(tools(tap("a")), done("Left it alone."))))
         val loop = loop(session)

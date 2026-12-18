@@ -446,8 +446,9 @@ class AgentRuntime(
                 resumeListening()
             }
             BargeIn.Call.Pause -> {
-                Log.i(TAG, "barge-in: protest heard in the latest seconds, pausing: $words")
-                running?.pause()
+                // Side talk says "no" too, so this only holds the next step until the sentence is in and sorted.
+                Log.i(TAG, "barge-in: protest heard in the latest seconds, holding the next step: $words")
+                running?.holdForProtest()
             }
             is BargeIn.Call.Check -> {
                 Log.i(TAG, "barge-in: a voice rose over the sound; sorting its words: ${if (BuildConfig.DEBUG) "\"${call.words}\"" else "${call.words.split(' ').size} words"}")
@@ -514,7 +515,6 @@ class AgentRuntime(
             agent?.userSpeaking(false)
             return
         }
-        if (command == BargeIn.Call.Pause) running?.pause()
         val lyric = task?.isActive == true && amid && said.isNotBlank() && bargeIn.lyric(said)
         if (said.isBlank() || lyric) {
             Log.i(TAG, "heard: ignored (${if (lyric) "a line heard earlier in the same sound: lyrics" else "already acted on while it was said"})")

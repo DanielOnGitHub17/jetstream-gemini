@@ -215,6 +215,15 @@ class AgentLoop(
     }
 
     /**
+     * Holds the next step once more, for at most a hold's length, even in sound that has already held one: a protest
+     * was heard in it, and whether it was meant for JetStream is known only once the sentence is in.
+     */
+    fun holdForProtest() {
+        heldOut = false
+        speaking.value = true
+    }
+
+    /**
      * A finished utterance heard during a task. Stop, wait and go on act here and never reach the
      * model; everything else is delivered to it, and what it means is the model's call.
      */
