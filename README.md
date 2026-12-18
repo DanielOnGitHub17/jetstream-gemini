@@ -2,7 +2,11 @@
 
 **Open-source Skydive for Android.**
 
-<img src="docs/media/overlay.gif" width="640" alt="The JetStream voice bar opening into a blue flower: Listening, then Working, then Paused, then back to the bar">
+| Phone | Tablet, a real task |
+| --- | --- |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tablet-real-task.gif" width="600" alt="Full tablet screen: JetStream opens Settings, taps search, types bluetooth and stops with the results open, the flower showing each step"> |
+
+*Left: the voice bar opening into the flower on a phone emulator. Right: a real task on a physical Pixel Tablet with GPT-6.1 Terra and Priority replies, "open Settings and search for bluetooth": three actions, 11 seconds, about $0.01. The account rows in Settings are blurred.*
 
 Talk to your phone or tablet and watch it do the work.
 
@@ -12,11 +16,7 @@ It runs entirely on the device with your own API key and talks to the model prov
 
 ![The overlay's states: the idle voice bar, Listening, Working, Paused, an Allow or Deny question, and "Was that for me?"](docs/media/overlay-states.jpg)
 
-*The voice bar opens into a blue flower while JetStream listens or works. The pill under it is the stop button.*
-
-<img src="docs/media/tablet-real-task.gif" width="720" alt="A real task on a Pixel Tablet: JetStream opens Settings search, types bluetooth and stops with the results open, the flower showing each step">
-
-*A real task on a physical Pixel Tablet with GPT-6.1 Terra and Priority replies: "open Settings and search for bluetooth". Three actions, 11 seconds, about $0.01. The start, where Settings shows account details, is cut.*
+*The six overlay states. The voice bar opens into a blue flower while JetStream listens or works, and the pill under it is the stop button.*
 
 > **Status: early.** Device control, talking mid-task and the safety gates work on emulators and on one physical Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
 >
