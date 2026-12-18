@@ -135,8 +135,11 @@ class IndicatorView(context: Context) : FrameLayout(context) {
         pillPresent.target = if (pillText.isBlank() && !stopNow) 0f else 1f
         waveShown.target = if (next == Mode.LISTENING) 1f else 0f
         if (next != Mode.LISTENING) levelTarget = 0f
-        pillHeight.target = max(dp(PILL_DP), pillLabel.height + dp(14f))
-        pillWidth.target = pillWidthFor(pillHeight.target)
+        // A pill on its way out keeps its size and fades as it is, rather than closing over its last word.
+        if (pillPresent.target > 0f) {
+            pillHeight.target = max(dp(PILL_DP), pillLabel.height + dp(14f))
+            pillWidth.target = pillWidthFor(pillHeight.target)
+        }
         // The first state is simply there; after that everything moves.
         if (!animate || !shown) snapSprings()
         shown = true
@@ -161,8 +164,10 @@ class IndicatorView(context: Context) : FrameLayout(context) {
     fun setLevel(rmsDb: Float) {
         if (mode != Mode.LISTENING) return
         val level = clamp01((rmsDb - QUIET_DB) / (LOUD_DB - QUIET_DB))
-        levelTarget = if (level < .08f) 0f else level
-        schedule()
+        val next = if (level < .08f) 0f else level
+        if (!animating() && abs(next - levelTarget) < .02f) return
+        levelTarget = next
+        if (animating()) schedule() else { stepSprings(0f, SystemClock.uptimeMillis()); invalidate() }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -246,6 +251,8 @@ class IndicatorView(context: Context) : FrameLayout(context) {
         if (choreography.transitioning || choreography.breathe.moving) return true
         if (barHalfWidth.moving || barHalfHeight.moving || pillWidth.moving || pillHeight.moving || pillPresent.moving || waveShown.moving) return true
         if (barLabel.moving || pillLabel.moving) return true
+        // With animations off the bars only show loudness, so a new level asks for its one frame itself.
+        if (!animating()) return false
         if (voice.moving || levelTarget > 0f || bars.any { it.moving }) return waveShown.value > 0f || mode == Mode.LISTENING
         return false
     }
@@ -253,20 +260,22 @@ class IndicatorView(context: Context) : FrameLayout(context) {
     private fun stepSprings(dt: Float, now: Long) {
         barHalfWidth.step(dt)
         barHalfHeight.step(dt)
-        pillWidth.target = pillWidthFor(pillHeight.target)
+        if (pillPresent.target > 0f) pillWidth.target = pillWidthFor(pillHeight.target)
         pillWidth.step(dt)
         pillHeight.step(dt)
         pillPresent.step(dt)
         waveShown.step(dt)
         barLabel.update(now)
         pillLabel.update(now)
+        val moving = animating()
         voice.target = levelTarget
-        voice.step(dt)
+        if (moving) voice.step(dt) else voice.snap(levelTarget)
         for (i in bars.indices) {
             // Each bar sways on its own period so the four never move as one; with no voice they all rest.
-            val sway = .72f + .28f * sin((now / WAVE_PERIODS[i] * 2.0 * PI + i * 1.3).toFloat())
+            // With animations off they hold still at the height the loudness gives them.
+            val sway = if (moving) .72f + .28f * sin((now / WAVE_PERIODS[i] * 2.0 * PI + i * 1.3).toFloat()) else 1f
             bars[i].target = REST_BAR + (PEAK_BARS[i] - REST_BAR) * voice.value * sway
-            if (animating()) bars[i].step(dt) else bars[i].snap(bars[i].target)
+            if (moving) bars[i].step(dt) else bars[i].snap(bars[i].target)
         }
     }
 
@@ -308,7 +317,8 @@ class IndicatorView(context: Context) : FrameLayout(context) {
             labelPaint.color = palette.text
             barLabel.draw(canvas, left + dp(BAR_LEFT_DP), textTop + caption.height + barLabel.height / 2f, alpha)
         } else {
-            barLabel.draw(canvas, left + dp(BAR_LEFT_DP), cy, alpha)
+            // The waveform slides over where the label sits, so the label gives way to it.
+            barLabel.draw(canvas, left + dp(BAR_LEFT_DP), cy, alpha * (1f - pose.listening))
         }
         val groupX = controlX - 137f * unit * pose.listening
         if (pose.mic > 0f) drawMic(canvas, groupX, cy, unit, alpha * pose.mic)
@@ -539,7 +549,7 @@ class IndicatorView(context: Context) : FrameLayout(context) {
         const val MAX_BAR_DP = 320f
         const val BAR_LEFT_DP = 20f
         const val PILL_DP = 34f
-        const val PILL_GAP_DP = 6f
+        const val PILL_GAP_DP = 1f
         const val PILL_LEFT_DP = 14f
         const val STOP_DP = 24f
         const val MAX_LABEL_DP = 232f

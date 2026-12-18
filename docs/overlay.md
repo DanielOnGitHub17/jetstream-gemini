@@ -116,3 +116,17 @@ Pixel Tablet (and once on an Android 11 or 12 device or emulator for the Canvas 
     gives per-frame timings if something stands out. Record the numbers in `docs/verification/`.
 14. **Idle cost**: leave it on the idle bar and on a resting flower for a minute; `gfxinfo` should count no new
     frames.
+
+## Checking it without a key
+
+Debug builds let `adb` put the overlay in any state, with nothing behind it, so it can be looked at on an emulator:
+
+```
+adb shell am broadcast -a dev.jetstream.app.SELF_TEST -n dev.jetstream.app/.debug.SelfTestReceiver --es overlay listening
+adb shell am broadcast -a dev.jetstream.app.SELF_TEST -n dev.jetstream.app/.debug.SelfTestReceiver --ef level 7
+adb shell am broadcast -a dev.jetstream.app.SELF_TEST -n dev.jetstream.app/.debug.SelfTestReceiver --ez canvas true
+```
+
+The states are idle, listening, working, resting, confirming and offer; `level` is the microphone loudness in dB
+for the waveform; `canvas true` draws the glass the way Android 11 and 12 do. The results of the last run, with
+frame counts and captures, are in `docs/verification/emulator-api36-overlay.log`.

@@ -133,13 +133,16 @@ class GlassShader private constructor(private val shader: RuntimeShader) {
                 frost += float3(0.067, 0.063, 0.05) * glow * scatter;
                 color = mix(color, frost, resting);
 
-                // The outermost wall, darker at the sides, and a bright seam just inside it.
+                // The outermost wall, darker at the sides, and a bright seam just inside it. Measured in
+                // pixels with a floor, because at phone size the reference's widths would fall under one.
                 float vertical = abs(n.y);
                 float3 wall = mix(float3(0.424, 0.522, 0.733), float3(0.776, 0.816, 0.906), pow(vertical, 1.5));
                 wall = mix(wall, float3(0.843, 0.867, 0.918), 0.45 * resting);
-                float wallWidth = 4.6 - 1.3 * vertical;
-                color = mix(color, float3(0.91, 0.976, 1.0), 0.77 * bell((e - wallWidth - 1.35) / 1.9));
-                color = mix(wall, color, smoothstep(wallWidth - 0.9, wallWidth + 0.9, e));
+                float perUnit = halfSize.y / 244.0;
+                float wallWidth = max((4.6 - 1.3 * vertical) * perUnit, 1.1 * dp);
+                float seamAt = wallWidth + max(1.35 * perUnit, 0.7 * dp);
+                color = mix(color, float3(0.91, 0.976, 1.0), 0.8 * bell((depth - seamAt) / max(1.9 * perUnit, 0.9 * dp)));
+                color = mix(wall, color, smoothstep(wallWidth - 0.5 * dp, wallWidth + 0.5 * dp, depth));
 
                 float alpha = mix(clearAlpha, 1.0, tint) * coverage;
                 float3 rgb = mix(clearColor, color, tint);

@@ -90,6 +90,21 @@ class TimelineTest {
     }
 
     @Test
+    fun breathingStopsAndSettlesWhenCalledEveryFrame() {
+        // The view asks for breathing on or off every frame; once off, the fade must finish and frames stop.
+        val c = Choreography()
+        c.go(Mode.WORKING, 0L, animate = true)
+        var now = 0L
+        while (now < 3000L) { c.breathing(now, on = true); c.update(now); now += 16L }
+        c.go(Mode.IDLE, now, animate = true)
+        val stopAt = now
+        while (now < stopAt + 2000L) { c.breathing(now, on = false); c.update(now); now += 16L }
+        assertEquals(false, c.breathe.moving)
+        assertEquals(0f, c.breathe.value, eps)
+        assertEquals(false, c.update(now))
+    }
+
+    @Test
     fun openingTheFlowerTakesTheReferenceTime() {
         val c = Choreography()
         c.go(Mode.LISTENING, 0L, animate = true)

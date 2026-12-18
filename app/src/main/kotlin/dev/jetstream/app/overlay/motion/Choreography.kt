@@ -77,7 +77,8 @@ class Choreography {
 
     fun breathing(now: Long, on: Boolean) {
         if (on && !breathe.moving && mode.flower) breathe.loop(Timeline.breathe, now)
-        if (!on && breathe.moving) breathe.play(Track.to(breathe.value, 0f, 400f), now)
+        // Only a loop is stopped: the fade that stops it is left to finish rather than restarted every frame.
+        if (!on && breathe.looping) breathe.play(Track.to(breathe.value, 0f, 400f), now)
     }
 
     private fun open(now: Long) {
@@ -98,8 +99,10 @@ class Choreography {
         val closeMs = Timeline.morphOut.durationMs
         unfold.play(Track(unfold.value, listOf(Segment(0f, 0f)), delayMs = closeMs), now)
         bounce.play(Timeline.bounce, now)
-        listening.play(Timeline.listenOut.delayed(closeMs), now)
-        mic.play(Timeline.micIn.delayed(closeMs), now)
+        // Skydive's bar lands in its own listening state and leaves it after the collapse. This bar never
+        // listens, so the waveform and stop leave as the collapse starts instead of showing over the label.
+        listening.play(Timeline.listenOut, now)
+        mic.play(Timeline.micIn, now)
         pill.play(Track.to(pill.value, 0f, Timeline.PILL_OUT_MS), now)
         breathe.play(Track.to(breathe.value, 0f, closeMs), now)
         turn.play(Track.to(turn.value, 0f, closeMs), now)

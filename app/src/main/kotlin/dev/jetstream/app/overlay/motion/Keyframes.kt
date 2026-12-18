@@ -47,7 +47,9 @@ class Channel(initial: Float) {
         private set
     private var track: Track? = null
     private var startedAt = 0L
-    private var looping = false
+    /** Whether it is playing a track over and over rather than once. */
+    var looping = false
+        private set
 
     val moving: Boolean get() = track != null
     val target: Float get() = track?.end ?: value

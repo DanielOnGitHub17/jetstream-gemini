@@ -68,7 +68,7 @@ class ShapePainter(private val density: Float, allowShader: Boolean = true) {
         shader = LinearGradient(0f, -1f, 0f, 1f, FROST_TOP, FROST_BOTTOM, Shader.TileMode.CLAMP)
     }
     private val skyPool = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(0f, 0f, 1f, Color.argb(110, 84, 223, 255), Color.argb(0, 84, 223, 255), Shader.TileMode.CLAMP)
+        shader = RadialGradient(0f, 0f, 1f, Color.argb(150, 84, 223, 255), Color.argb(0, 84, 223, 255), Shader.TileMode.CLAMP)
     }
     private val milkLip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -114,7 +114,7 @@ class ShapePainter(private val density: Float, allowShader: Boolean = true) {
         capsule.set(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight)
         drawShadow(canvas, halfHeight, pose, palette, alpha)
         val glass = shader
-        if (glass != null) {
+        if (glass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             glass.update(cx, cy, halfWidth, halfHeight, pose, palette, density)
             shaderPaint.shader = glass.runtimeShader
             shaderPaint.alpha = (alpha * 255).roundToInt()
@@ -181,7 +181,7 @@ class ShapePainter(private val density: Float, allowShader: Boolean = true) {
             milkLip.maskFilter = BlurMaskFilter(lip * .55f, BlurMaskFilter.Blur.NORMAL)
         }
         milkLip.strokeWidth = lip.toFloat()
-        milkLip.alpha = (255 * share * lerp(.42f, .62f, pose.resting)).roundToInt()
+        milkLip.alpha = (255 * share * lerp(.55f, .68f, pose.resting)).roundToInt()
         canvas.drawPath(flower, milkLip)
         // The sweeping light, brightest on the side of the rim facing it.
         val light = pose.flare * (1f + .64f * pose.fill)
@@ -200,11 +200,11 @@ class ShapePainter(private val density: Float, allowShader: Boolean = true) {
         wall.strokeWidth = 1.4f * density
         wall.alpha = (255 * share * (1f - .55f * pose.resting)).roundToInt()
         canvas.drawPath(flower, wall)
-        rim.strokeWidth = .9f * density
-        rim.alpha = (230 * share).roundToInt()
+        rim.strokeWidth = 1.2f * density
+        rim.alpha = (240 * share).roundToInt()
         canvas.drawPath(flower, rim)
-        seam.strokeWidth = .8f * density
-        seam.alpha = (150 * share).roundToInt()
+        seam.strokeWidth = 1f * density
+        seam.alpha = (190 * share).roundToInt()
         val inset = 1f - 2.2f * density / halfHeight
         canvas.save()
         canvas.scale(inset, inset, cx, cy)
@@ -227,7 +227,7 @@ class ShapePainter(private val density: Float, allowShader: Boolean = true) {
 
     private fun drawCursor(canvas: Canvas, cx: Float, cy: Float, radius: Float, pose: Pose, alpha: Float) {
         if (pose.cursor <= 0f) return
-        val size = radius * .5f * lerp(.88f, 1f, pose.cursor)
+        val size = radius * .68f * lerp(.88f, 1f, pose.cursor)
         if (size != cornerFor) {
             cornerFor = size
             arrow.pathEffect = CornerPathEffect(size * .22f)
