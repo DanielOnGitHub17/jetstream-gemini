@@ -4,9 +4,9 @@
 
 | Phone | Tablet, playing 2048 |
 | --- | --- |
-| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/game-2048.gif" width="600" alt="Full tablet screen: JetStream playing 2048 in Chrome, swiping the board with the touch trails showing, the score climbing to 1,944 with a 256 tile"> |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tablet-2048.gif" width="380" alt="Full Pixel Tablet screen in portrait: JetStream swiping the 2048 board in Chrome while the flower shows Working, the score climbing to 236, then asking whether to continue after 40 steps"> |
 
-*Left: the voice bar opening into the flower on a phone. Right: JetStream playing 2048 in Chrome on a tablet with GPT-6.1 Terra and Priority replies, shown at 2× speed with the page's ads blurred. It planned several swipes per move and reached a score of 1,944 and a 256 tile in about two minutes.*
+*Left: the voice bar opening into the flower on a phone. Right: JetStream playing 2048 in Chrome on a Pixel Tablet with GPT-6.1 Terra and Priority replies: 40 swipes in 100 seconds, shown at 2× speed with the page's ads blurred. At its step limit it stops and asks whether to carry on.*
 
 Talk to your phone or tablet and watch it do the work.
 
