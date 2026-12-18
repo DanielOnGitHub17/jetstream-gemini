@@ -26,8 +26,8 @@ import kotlin.math.sin
  * is one [GlassShader]; before that, and if the shader will not compile, it is built from Canvas paths
  * and gradients: the capsule fades out as the six-lobed outline, stretched to the same size, fades in.
  */
-class ShapePainter(private val density: Float) {
-    private val shader: GlassShader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassShader.create() else null
+class ShapePainter(private val density: Float, allowShader: Boolean = true) {
+    private val shader: GlassShader? = if (allowShader && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) GlassShader.create() else null
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** The outline at radius 1, made once; each frame it is stretched and turned into [flower]. */

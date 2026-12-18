@@ -157,6 +157,9 @@ class OverlayController(
     /** The microphone's loudness as the recognizer reports it, for the waveform. */
     fun level(rmsDb: Float) = indicator.setLevel(rmsDb)
 
+    /** False draws the glass the way Android 11 and 12 do; for checking that path on a newer device. */
+    fun useShader(on: Boolean) = indicator.useShader(on)
+
     private fun refresh() {
         handler.removeCallbacks(recheck)
         val now = SystemClock.uptimeMillis()

@@ -50,7 +50,7 @@ class IndicatorView(context: Context) : FrameLayout(context) {
     private fun dp(value: Float) = value * density
 
     private var palette = Palette.of(resources)
-    private val painter = ShapePainter(density)
+    private var painter = ShapePainter(density)
     private val choreography = Choreography()
     private val pose = Pose()
 
@@ -149,6 +149,12 @@ class IndicatorView(context: Context) : FrameLayout(context) {
         stop.visibility = if (stopNow) VISIBLE else GONE
         requestLayout()
         schedule()
+    }
+
+    /** Draws with the Canvas painter of Android 11 and 12 instead of the shader, so one device can show both. */
+    fun useShader(on: Boolean) {
+        painter = ShapePainter(density, allowShader = on)
+        invalidate()
     }
 
     /** The recognizer's loudness in dB, roughly -2 for silence to 10 for loud speech. */
