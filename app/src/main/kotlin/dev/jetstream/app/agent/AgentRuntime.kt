@@ -438,7 +438,7 @@ class AgentRuntime(
         if (task?.isActive != true) return
         val heardAt = SystemClock.elapsedRealtime()
         val words = if (BuildConfig.DEBUG) "\"${text.takeLast(HEARD_SHOWN)}\"" else "${text.split(' ').size} words"
-        when (val call = bargeIn.judge(text, rose)) {
+        when (val call = bargeIn.judge(text, rose, waiting = question != null)) {
             BargeIn.Call.Stop -> {
                 Log.i(TAG, "barge-in: stop heard in the latest seconds${if (rose) " (a voice rose)" else ""}: $words")
                 attention.stopped()

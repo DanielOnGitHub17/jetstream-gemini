@@ -145,7 +145,8 @@ class Attention(
         if (before !is Moment.Confirming && asksAfterIt(said)) return Hearing.Status
         val stopsBefore = stops
         val hearing = if (call != null && said.isEmpty()) called(utterance, before) else coroutineScope {
-            val addressed = call?.sure == true || utterance.vouched || clock() < attendUntil
+            // A name made out amid a room's talk is too often the recognizer's guess at noise to skip the sorter.
+            val addressed = (call?.sure == true && !utterance.amidSound) || utterance.vouched || clock() < attendUntil
             val voice = async { voiceOf(utterance) }
             // The sorter is given the name too, to tell whether JetStream was spoken to or about.
             val sort: suspend () -> Verdict = { sort(utterance, before) }
@@ -163,7 +164,8 @@ class Attention(
 
     private suspend fun called(utterance: Utterance, moment: Moment): Hearing {
         if (moment is Moment.Confirming || voiceOf(utterance) == VoiceMatch.DIFFERENT) return Hearing.Ignore
-        attendUntil = clock() + AFTER_NAME_MS
+        // Heard amid sound it may be no one's call, and what the room says next must not count as said to JetStream.
+        if (!utterance.amidSound) attendUntil = clock() + AFTER_NAME_MS
         return Hearing.Attend
     }
 

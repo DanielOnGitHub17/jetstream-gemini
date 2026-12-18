@@ -28,15 +28,18 @@ class BargeIn(private val clock: () -> Long = { System.nanoTime() / 1_000_000 })
 
     /**
      * [text] is what was made of the latest seconds of sound; [rose] when a louder voice came in over it. Each call
-     * is remembered, so a line heard again later can be told for a song's.
+     * is remembered, so a line heard again later can be told for a song's. While a question [waiting], a single word
+     * can be the answer, and one said again may be said again because it was not heard.
      */
-    fun judge(text: String, rose: Boolean): Call {
+    fun judge(text: String, rose: Boolean, waiting: Boolean = false): Call {
         val now = clock()
         val clauses = clauses(text)
         val newest = clauses.takeLast(NEWEST)
         val call = newest.firstNotNullOfOrNull { clause -> command(clause, now) }
-            ?: newest.lastOrNull()?.takeIf { rose && it.size >= MIN_CHECKED_WORDS && !it.all { w -> w in FILLER } && repeats(it, now) == 0 }
-                ?.let { Call.Check(it.joinToString(" ")) }
+            ?: newest.lastOrNull()?.takeIf { clause ->
+                rose && clause.size >= (if (waiting) 1 else MIN_CHECKED_WORDS) && !clause.all { it in FILLER } &&
+                    repeats(clause, now) < (if (waiting) SONG_REPEATS else 1) && !checkedJustNow(clause, now)
+            }?.let { Call.Check(it.joinToString(" ")) }
             ?: Call.Nothing
         remember(clauses, now)
         if (call is Call.Check) acted += Line(Triage.words(call.words).split(' '), now)
@@ -49,6 +52,10 @@ class BargeIn(private val clock: () -> Long = { System.nanoTime() / 1_000_000 })
         val found = clauses(sentence).mapNotNull { command(it, now) }
         return found.firstOrNull { it == Call.Stop } ?: found.firstOrNull()
     }
+
+    /** Overlapping looks at the same seconds find the same words; they are sorted once. */
+    private fun checkedJustNow(clause: List<String>, now: Long): Boolean =
+        acted.any { now - it.at < SAME_MOMENT_MS && it.words == clause }
 
     private fun command(clause: List<String>, now: Long): Call? {
         val said = clause.joinToString(" ")

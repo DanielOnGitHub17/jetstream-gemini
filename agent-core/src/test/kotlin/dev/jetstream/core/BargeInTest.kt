@@ -22,9 +22,9 @@ class BargeInTest {
     private var now = 0L
     private val bargeIn = BargeIn { now }
 
-    private fun at(seconds: Double, text: String, rose: Boolean = false): Call {
+    private fun at(seconds: Double, text: String, rose: Boolean = false, waiting: Boolean = false): Call {
         now = (seconds * 1000).toLong()
-        return bargeIn.judge(text, rose)
+        return bargeIn.judge(text, rose, waiting)
     }
 
     @Test
@@ -49,6 +49,15 @@ class BargeInTest {
         assertEquals(Call.Stop, at(9.0, "Lights, we stop moving till the morning."))
         assertEquals(Call.Nothing, at(20.0, "Don't stop me now, I'm having such a good time."))
         assertEquals(Call.Nothing, at(40.0, "Don't stop me now, I'm having such a good time."))
+    }
+
+    @Test
+    fun `while a question waits, a one-word answer that rose is sorted, also said again, but not a third time like a chorus`() {
+        assertEquals(Call.Nothing, at(0.0, "ChatGPT.", rose = true))
+        assertEquals(Call.Check("chatgpt"), at(15.0, "ChatGPT.", rose = true, waiting = true))
+        assertEquals(Call.Nothing, at(15.5, "ChatGPT.", rose = true, waiting = true))
+        assertEquals(Call.Nothing, at(16.0, "Yeah.", rose = true, waiting = true))
+        assertEquals(Call.Nothing, at(30.0, "ChatGPT.", rose = true, waiting = true))
     }
 
     @Test
@@ -114,5 +123,21 @@ class BargeInTest {
         val asking = Moment.Asking("Which account?", number = 1)
         assertEquals(Hearing.Ignore, talk.hear(Utterance("show me your best", amidSound = true)) { asking })
         assertEquals(Hearing.Answer("show me your best", sure = false), talk.hear(Utterance("show me your best")) { asking })
+    }
+
+    /** From the tablet log: "Hey JetStream" twice in a room's talk while a question waited, and room talk after it. */
+    @Test
+    fun `a name heard amid a room's talk does not make the room's next words an answer`() = runTest {
+        val asking = Moment.Asking("Who should I forward it to?", number = 1)
+        val talk = Attention({ Triage(Judge(SpeechKind.IGNORE)) }, { emptyList() }, { currentTime })
+        assertEquals(Hearing.Attend, talk.hear(Utterance("hey jetstream", amidSound = true)) { asking })
+        assertEquals(Hearing.Ignore, talk.hear(Utterance("What? I said I'm.", amidSound = true)) { asking })
+        assertEquals(Hearing.Ignore, talk.hear(Utterance("Hey JetStream. What? I said I'm.", amidSound = true)) { asking })
+
+        val answer = Attention({ Triage(Judge(SpeechKind.ANSWER)) }, { emptyList() }, { currentTime })
+        assertEquals(Hearing.Answer("ChatGPT."), answer.hear(Utterance("ChatGPT.", amidSound = true)) { asking })
+        val quiet = Attention({ Triage(Judge(SpeechKind.IGNORE)) }, { emptyList() }, { currentTime })
+        quiet.hear(Utterance("hey jetstream")) { asking }
+        assertEquals(Hearing.Answer("Angel."), quiet.hear(Utterance("Angel.")) { asking }, "a name said in a quiet room still opens the way")
     }
 }

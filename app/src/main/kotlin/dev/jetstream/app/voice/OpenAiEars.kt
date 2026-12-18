@@ -9,6 +9,7 @@ import android.util.Log
 import dev.jetstream.app.BuildConfig
 import dev.jetstream.core.openai.OpenAiTranscriber
 import dev.jetstream.core.voice.PhraseEnd
+import dev.jetstream.core.voice.QuickWords
 import dev.jetstream.core.voice.UtteranceCollector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -88,12 +89,15 @@ class OpenAiEars(
         var looking: Deferred<Unit>? = null
         var risen: Deferred<Unit>? = null
         var lookedAt = 0L
+        val quick = QuickWords()
         val started = SystemClock.elapsedRealtime()
         fun quickLook(pcm: ShortArray, rose: Boolean, scope: CoroutineScope): Deferred<Unit> {
             val at = collector.soundMs
             val asked = SystemClock.elapsedRealtime()
+            val part = quick.current()
             return scope.async {
                 runCatching { transcriber.transcribe(pcm, RATE, words) }.onSuccess { text ->
+                    quick.add(part, text)
                     Log.i(TAG, "ears: quick look (%s) at %.1f s of sound, %d ms of audio, words in %d ms".format(
                         if (rose) "a voice rose" else "every ${QUICK_EVERY_MS / 1000.0} s", at / 1000.0, pcm.size * 1000 / RATE, SystemClock.elapsedRealtime() - asked,
                     ) + if (BuildConfig.DEBUG) ": \"${text.takeLast(QUICK_SHOWN)}\"" else "")
@@ -128,6 +132,7 @@ class OpenAiEars(
                 finished.getAndSet(null)?.takeIf { collector.isOpen && it.first == stretch }?.let { (_, samples, text) ->
                     Log.i(TAG, "ears: talk with no pause; passing on what was said so far and listening on")
                     collector.trim(samples)
+                    quick.restart()
                     // Made of audio that included what was just passed on.
                     ahead = null
                     settled = null
@@ -139,6 +144,7 @@ class OpenAiEars(
                 if (wordless && collector.isOpen) {
                     Log.i(TAG, "ears: sound with no pause and no words in it; not a voice, listening again")
                     collector.drop()
+                    quick.restart()
                     checking?.cancel()
                     wordless = false
                     settled = null
@@ -153,6 +159,7 @@ class OpenAiEars(
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
                     UtteranceCollector.Event.Began -> {
                         wordless = false
+                        quick.restart()
                         stretch++
                         withContext(Dispatchers.Main) { onBegin() }
                     }
@@ -177,6 +184,13 @@ class OpenAiEars(
                         // Not the whole utterance, so never used as its words: only to see whether any are still being added.
                         checking = CoroutineScope(coroutineContext).async {
                             runCatching { transcriber.transcribe(event.pcm, RATE, words) }.onSuccess { text ->
+                                // A long stretch of a noisy room can come back empty while the looks at its latest seconds caught words.
+                                val caught = if (text.isBlank()) quick.joined() else null
+                                if (caught != null) {
+                                    Log.i(TAG, "ears: sound for %.0f s with no pause and no words found in all of it, but the quick looks caught some; passing those on".format(event.pcm.size / RATE.toFloat()))
+                                    finished.set(Triple(looked, event.pcm.size, caught))
+                                    return@onSuccess
+                                }
                                 wordless = text.isBlank()
                                 val still = text.isNotBlank() && sameWords(text, settled)
                                 Log.i(TAG, "ears: sound for %.0f s with no pause; %s".format(event.pcm.size / RATE.toFloat(), when { text.isBlank() -> "no words in it"; still -> "no word added since the last look, taken as over"; else -> "words still coming" }))
@@ -210,6 +224,11 @@ class OpenAiEars(
                             val again = withTimeoutOrNull(ANSWER_WITHIN_MS) { runCatching { transcriber.transcribe(event.pcm, RATE, words, language = null) } }?.getOrNull().orEmpty()
                             Log.i(TAG, "ears: no words for %.1f s of speech at voice %.0f dB; asked again, %s".format(seconds, collector.speakerDb, if (again.isBlank()) "still none" else "got words"))
                             again
+                        }
+                        val caught = if (text?.isBlank() != false) quick.joined() else null
+                        if (caught != null) {
+                            Log.i(TAG, "ears: %.1f s of speech with no words found in all of it; the quick looks caught some".format(seconds))
+                            return@withContext Heard(caught, amid = true)
                         }
                         if (text == null) {
                             restUntil = SystemClock.elapsedRealtime() + REST_MS
