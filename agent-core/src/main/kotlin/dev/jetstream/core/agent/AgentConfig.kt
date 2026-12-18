@@ -36,6 +36,8 @@ data class AgentConfig(
     val quickThinking: Boolean = true,
     /** Asks OpenAI for its priority tier: faster replies at a higher price per token. */
     val priorityTier: Boolean = false,
+    /** A reply that has not finished by then is given up on; long enough for a reply that draws a picture. */
+    val replyTimeoutMs: Long = 45_000,
 ) {
     init {
         require(stepCap in 1..200) { "stepCap must be between 1 and 200" }

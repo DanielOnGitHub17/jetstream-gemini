@@ -97,8 +97,21 @@ class ToolsTest {
         assertTrue("empty" in invalid("open_app", "name" to "  "))
         assertTrue("longer" in invalid("type_text", "text" to "a".repeat(4001), "replace" to false, "submit" to false))
         assertTrue("items" in invalid("multi_touch", "strokes" to emptyList<Any>()))
-        assertTrue("items" in invalid("multi_touch", "strokes" to List(11) { mapOf("points" to emptyList<Any>()) }))
+        assertTrue("items" in invalid("multi_touch", "strokes" to List(21) { mapOf("points" to emptyList<Any>()) }))
         assertTrue("between" in invalid("pinch", "center_x" to 1, "center_y" to 1, "start_distance" to -5, "end_distance" to 10))
+    }
+
+    @Test
+    fun `twenty lines drawn one after another fit one turn, but no more than ten fingers at once`() {
+        fun line(i: Int, start: Int) = mapOf(
+            "points" to listOf(mapOf("x" to 10, "y" to 10 + i), mapOf("x" to 200, "y" to 10 + i)),
+            "start_ms" to start,
+            "duration_ms" to 300,
+        )
+        val drawing = parse("multi_touch", "strokes" to List(20) { line(it, it * 400) })
+        assertEquals(20, ((drawing as ParseResult.Ok).action as AgentAction.MultiTouch).strokes.size)
+        assertTrue("at most 10 fingers" in invalid("multi_touch", "strokes" to List(11) { line(it, 0) }))
+        assertTrue(parse("multi_touch", "strokes" to List(10) { line(it, 0) }) is ParseResult.Ok)
     }
 
     @Test

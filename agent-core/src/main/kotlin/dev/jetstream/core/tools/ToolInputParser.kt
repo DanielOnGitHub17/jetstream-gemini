@@ -155,6 +155,10 @@ class ToolInputParser(private val image: Size) {
         if (strokes.maxOf { it.startMs + it.durationMs } > Gesture.MAX_DURATION_MS) {
             throw InvalidInput("gesture is longer than ${Gesture.MAX_DURATION_MS} ms")
         }
+        val down = strokes.maxOf { s -> strokes.count { it.startMs <= s.startMs && s.startMs < it.startMs + it.durationMs } }
+        if (down > Gesture.MAX_FINGERS) {
+            throw InvalidInput("$down strokes overlap in time; at most ${Gesture.MAX_FINGERS} fingers can be down at once, so start each line after the last ends")
+        }
         return strokes
     }
 

@@ -57,6 +57,8 @@ sealed interface AgentEvent {
     data class Repeated(val actions: Int, val tookMs: Long, val stopped: String?) : AgentEvent
     /** For the log: a shortcut was saved, not saved or dropped, and why. Never holds typed text. */
     data class ShortcutNote(val text: String) : AgentEvent
+    /** The model did not answer in time, so the request is being sent once more. */
+    data object SlowReply : AgentEvent
 }
 
 /** What [AgentLoop.heard] did with an utterance. */
@@ -142,7 +144,7 @@ class AgentLoop(
                 val seen = lastSeen
                 val mark = session.mark()
                 try {
-                    Ahead(turn, session.send(turn) {}, seen, mark)
+                    Ahead(turn, sendTimed(turn) {}, seen, mark)
                 } catch (e: ModelException) {
                     null
                 }
@@ -456,10 +458,15 @@ class AgentLoop(
         }
     }
 
+    /** A request that hangs would otherwise hold the task with nothing on screen to say so. */
+    private suspend fun sendTimed(turn: UserTurn, onText: (String) -> Unit): ModelTurn =
+        withTimeoutOrNull(config.replyTimeoutMs) { session.send(turn, onText) }
+            ?: throw ModelException(ModelErrorKind.TIMEOUT, "The model did not answer for ${config.replyTimeoutMs / 1000} seconds, so I stopped. Try again.")
+
     /** Null when the user finished saying something while the reply was on its way. */
     private suspend fun sendUnlessInterrupted(turn: UserTurn): ModelTurn? = coroutineScope {
         val before = arrivals.value
-        val request = async { session.send(turn) { onEvent(AgentEvent.AssistantText(it)) } }
+        val request = async { sendTimed(turn) { onEvent(AgentEvent.AssistantText(it)) } }
         val watcher = launch {
             arrivals.first { it != before }
             request.cancel()
@@ -486,6 +493,8 @@ class AgentLoop(
         var steps = 0
         var drawingSteps = 0
         var round = 0
+        var retriedSlow = false
+        var resend = false
         while (true) {
             owed = turn.toolResults
             val reply = early ?: run {
@@ -495,12 +504,16 @@ class AgentLoop(
                 try {
                     sendUnlessInterrupted(turn)
                 } catch (e: ModelException) {
-                    return AgentOutcome.Failed(e.userMessage)
+                    if (e.kind != ModelErrorKind.TIMEOUT || retriedSlow) return AgentOutcome.Failed(e.userMessage)
+                    retriedSlow = true
+                    resend = true
+                    onEvent(AgentEvent.SlowReply)
+                    null
                 }
             }
             early = null
             if (reply == null) {
-                onEvent(AgentEvent.ReplyDiscarded)
+                if (resend) resend = false else onEvent(AgentEvent.ReplyDiscarded)
                 continue
             }
             if (!reply.usage.isEmpty) onEvent(AgentEvent.Used(reply.usage))

@@ -1102,6 +1102,10 @@ class AgentRuntime(
                 )
             }
             is AgentEvent.ShortcutNote -> Log.i(TAG, "shortcut: ${event.text}")
+            AgentEvent.SlowReply -> {
+                Log.i(TAG, "model: no answer in time, asking once more")
+                mutableState.update { it.copy(phase = Phase.THINKING, status = "No answer yet. Asking again…") }
+            }
             is AgentEvent.Observed -> Unit
             is AgentEvent.StepTimed -> {
                 val t = event.timing
