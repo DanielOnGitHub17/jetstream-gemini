@@ -35,6 +35,7 @@ import dev.jetstream.core.openai.OpenAiModelSession
 import dev.jetstream.core.agent.Triage
 import dev.jetstream.core.attention.Attention
 import dev.jetstream.core.attention.BargeIn
+import dev.jetstream.core.attention.OfferReply
 import dev.jetstream.core.attention.Hearing
 import dev.jetstream.core.attention.Moment
 import dev.jetstream.core.attention.Utterance
@@ -563,6 +564,7 @@ class AgentRuntime(
     /** Every sentence heard comes through here: [Attention] decides whether it was meant for JetStream, and this does what it says. */
     private suspend fun hear(utterance: Utterance, unsure: Boolean = false) {
         val said = utterance.text
+        if (answeredOffer(said)) return
         val heardAt0 = SystemClock.elapsedRealtime()
         val hearing = attention.hear(utterance, ::moment)
         val decidedMs = SystemClock.elapsedRealtime() - heardAt0
@@ -604,7 +606,11 @@ class AgentRuntime(
                 mutableState.update { it.copy(phase = Phase.THINKING, status = "On it") }
                 begin(hearing.request, spoken = true)
             }
-            is Hearing.Offer -> offer(hearing.text)
+            is Hearing.Offer -> {
+                // A stop in words that may not have been meant holds the next step while the user can say whether it was.
+                if (agent != null && OfferReply.hasStop(hearing.text)) agent.holdForProtest()
+                offer(hearing.text)
+            }
             is Hearing.Answer -> {
                 append(Speaker.USER, hearing.text)
                 question?.complete(if (hearing.sure) hearing.text else MAYBE_NO_ANSWER + hearing.text)
@@ -640,7 +646,7 @@ class AgentRuntime(
             is Moment.Asking -> "Waiting for your answer to: ${now.question}"
             is Moment.Working -> "Working on: ${now.request.take(HEARD_SHOWN)}"
             is Moment.Confirming -> "Waiting for Allow or Deny."
-            Moment.Idle -> mutableState.value.offer?.let { "Tap Yes if that was for me." } ?: "Listening. Waiting for a request."
+            Moment.Idle -> mutableState.value.offer?.let { "Say yes or tap Yes if that was for me." } ?: "Listening. Waiting for a request."
         }
         return heard + waiting
     }
@@ -663,13 +669,34 @@ class AgentRuntime(
         }
     }
 
+    /**
+     * Yes, No or the request said again, spoken while "Was that for me?" is up. Never while a risky press or a
+     * question waits: those have answers of their own.
+     */
+    private fun answeredOffer(said: String): Boolean {
+        val offered = mutableState.value.offer ?: return false
+        if (confirmation != null || question != null) return false
+        val reply = OfferReply.read(said)
+        val (how, accept, text) = when {
+            reply?.kind == OfferReply.Kind.YES -> Triple("yes", true, listOf(offered, reply.before).filter { it.isNotBlank() }.joinToString(" "))
+            reply?.kind == OfferReply.Kind.NO -> Triple("no", false, offered)
+            OfferReply.repeats(offered, said) -> Triple("said again", true, said)
+            else -> return false
+        }
+        val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
+        Log.i(TAG, "heard: offer answered by voice ($how): $words")
+        clearSpeech()
+        answerOffer(accept, text)
+        return true
+    }
+
     /** Yes or No to the words that were offered. Accepted, they count as typed. */
-    fun answerOffer(accept: Boolean) {
-        val text = mutableState.value.offer ?: return
+    fun answerOffer(accept: Boolean, text: String? = null) {
+        val offered = mutableState.value.offer ?: return
         dismissOffer()
         // A tap on old words must never be read as the answer to a risky press.
         if (accept && confirmation == null) {
-            submit(text)
+            submit(text ?: offered)
             unsureHearing = unsureHearing || offeredUnsure
         } else discardAhead()
         offeredUnsure = false
