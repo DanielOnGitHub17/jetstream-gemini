@@ -34,7 +34,7 @@ Open JetStream and work down the **Get set up** checklist:
 
 Then tap **Ask JetStream** in the voice bar (or type in the app, or use the Quick Settings tile) and ask for something.
 
-No key yet? Tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
+Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
 
 ## Using it
 
