@@ -2,7 +2,11 @@
 
 **Open-source Skydive for Android.**
 
-<img src="docs/media/overlay.gif" width="436" alt="The JetStream voice bar opening into a blue flower with a Listening pill, then closing back into the bar">
+| Phone | Tablet, a real task |
+| --- | --- |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/tablet-real-task.gif" width="600" alt="Full tablet screen: JetStream opens Settings, taps search, types bluetooth and stops with the results open, the flower showing each step"> |
+
+*Left: the voice bar opening into the flower on a phone emulator. Right: a real task on a physical Pixel Tablet with GPT-6.1 Terra and Priority replies, "open Settings and search for bluetooth": three actions, 11 seconds, about $0.01. The account rows in Settings are blurred.*
 
 Talk to your phone or tablet and watch it do the work.
 
@@ -12,7 +16,7 @@ It runs entirely on the device with your own API key and talks to the model prov
 
 ![The overlay's states: the idle voice bar, Listening, Working, Paused, an Allow or Deny question, and "Was that for me?"](docs/media/overlay-states.jpg)
 
-*The voice bar opens into a blue flower while JetStream listens or works. The pill under it is the stop button.*
+*The six overlay states, close up. The voice bar opens into a blue flower while JetStream listens or works, and the pill under it is the stop button.*
 
 > **Status: early.** Device control, talking mid-task and the safety gates work on emulators and on one physical Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
 >
@@ -40,9 +44,15 @@ Then tap **Ask JetStream** in the voice bar (or type in the app, or use the Quic
 
 Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
 
+| Phone (Pixel 8 emulator, light theme) | Tablet (Pixel Tablet emulator, dark theme) |
+| --- | --- |
+| <img src="docs/media/demo-search.gif" width="240" alt="The scripted search demo on a phone emulator: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working"> | <img src="docs/media/demo-search-tablet.gif" width="560" alt="The same scripted search demo on a tablet emulator in landscape and dark theme"> |
+
 ## Using it
 
 **The overlay.** The voice bar sits at the top of the screen. While JetStream listens or works it opens into a blue flower with a label pill underneath ("Listening", "Working", "Paused"). Every touch leaves a pointer and a ripple. [docs/overlay.md](docs/overlay.md) describes each state.
+
+<img src="docs/media/overlay-closeup.gif" width="640" alt="Close-up of the voice bar opening into the blue flower: Listening with a moving waveform, Working, Paused, then back to the bar">
 
 **Stopping.** Tap the pill, say "stop", or press **volume-down twice**. Any of these ends the task at once.
 
