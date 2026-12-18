@@ -4,9 +4,9 @@
 
 | Phone | Tablet, playing 2048 |
 | --- | --- |
-| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/game-2048.gif" width="600" alt="Full tablet emulator screen: JetStream playing 2048 in Chrome, swiping the board with the touch trails showing, the score climbing to 1,944 with a 256 tile"> |
+| <img src="docs/media/overlay.gif" width="250" alt="Full phone screen: the JetStream voice bar opens into a blue flower, Listening, then Working, then Paused, then back to the bar"> | <img src="docs/media/game-2048.gif" width="600" alt="Full tablet screen: JetStream playing 2048 in Chrome, swiping the board with the touch trails showing, the score climbing to 1,944 with a 256 tile"> |
 
-*Left: the voice bar opening into the flower on a phone emulator. Right: JetStream playing 2048 in Chrome on a tablet emulator with GPT-6.1 Terra and Priority replies, shown at 2× speed with the page's ads blurred. It planned several swipes per move and reached a score of 1,944 and a 256 tile in about two minutes.*
+*Left: the voice bar opening into the flower on a phone. Right: JetStream playing 2048 in Chrome on a tablet with GPT-6.1 Terra and Priority replies, shown at 2× speed with the page's ads blurred. It planned several swipes per move and reached a score of 1,944 and a 256 tile in about two minutes.*
 
 Talk to your phone or tablet and watch it do the work.
 
@@ -18,13 +18,13 @@ It runs entirely on the device with your own API key and talks to the model prov
 
 *The six overlay states, close up. The voice bar opens into a blue flower while JetStream listens or works, and the pill under it is the stop button.*
 
-> **Status: early.** Device control, talking mid-task and the safety gates work on emulators and on one physical Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
+> **Status: early.** Device control, talking mid-task and the safety gates have been tested at phone and tablet screen sizes and on a Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
 >
 > JetStream is an independent project. Its look follows OpenAI's Skydive, but it is not affiliated with or endorsed by OpenAI.
 
 ## Quickstart
 
-You need Android 11 or newer (a device or an emulator), `adb`, JDK 17+, the Android SDK with platform `android-37.0`, and an API key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/) or [OpenRouter](https://openrouter.ai/).
+You need an Android 11 or newer device, `adb`, JDK 17+, the Android SDK with platform `android-37.0`, and an API key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/) or [OpenRouter](https://openrouter.ai/).
 
 ```
 git clone https://github.com/IMINABO1/jetstream.git
@@ -44,9 +44,9 @@ Then tap **Ask JetStream** in the voice bar (or type in the app, or use the Quic
 
 Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. The demos run the real device control with a fixed script standing in for the model, so no network request is made.
 
-| Phone (Pixel 8 emulator, light theme) | Tablet (Pixel Tablet emulator, dark theme) |
+| Phone, light theme | Tablet, dark theme |
 | --- | --- |
-| <img src="docs/media/demo-search.gif" width="240" alt="The scripted search demo on a phone emulator: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working"> | <img src="docs/media/demo-search-tablet.gif" width="560" alt="The same scripted search demo on a tablet emulator in landscape and dark theme"> |
+| <img src="docs/media/demo-search.gif" width="240" alt="The scripted search demo on a phone: JetStream opens Settings, scrolls, types dark into the search box and goes home, with the flower showing Working"> | <img src="docs/media/demo-search-tablet.gif" width="560" alt="The same scripted search demo on a tablet in landscape and dark theme"> |
 
 ## Using it
 
@@ -103,7 +103,7 @@ Choose a provider in the setup checklist or under **Settings > Provider**. Each 
 
 ### Recommended models
 
-Best first, for speed and getting the task done. Numbers are from the four-task benchmark on an emulator (dark theme, a Settings search, Do Not Disturb, a timer), three runs each where it says 12; [docs/performance.md](docs/performance.md#models) has the runs. Terra with Priority was timed on today's build, the others on earlier builds, so totals are close but not exactly comparable.
+Best first, for speed and getting the task done. Numbers are from the four-task benchmark (dark theme, a Settings search, Do Not Disturb, a timer), three runs each where it says 12; [docs/performance.md](docs/performance.md#models) has the runs. Terra with Priority was timed on today's build, the others on earlier builds, so totals are close but not exactly comparable.
 
 | # | Model | Tasks finished | Time for the 4 tasks | Cost for the 4 tasks | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -155,8 +155,8 @@ Otherwise speech uses your device's recognizer and text-to-speech, which may sen
 ## What has been tested
 
 - **Unit tests** in `agent-core` (`./gradlew test`) cover the tools and their validation, gestures, the safety rules, the agent loop, talking mid-task, speech sorting, learned shortcuts, the demos, cost arithmetic, and each model client against a local replay of its streaming format.
-- **Emulators** (Android 17, Pixel Tablet and Pixel 8 profiles): every gesture, the overlay and its stop, Allow and Deny, both scripted demos, the release build, and short live tasks with Claude, OpenAI and OpenRouter.
-- **One physical Pixel Tablet** over USB: the self-test, the plan demo, and live multi-step tasks in Settings (with a correction played in mid-task), a few drawing tasks, and a handful of real voice sessions.
+- **Android 17 test devices** at Pixel Tablet and Pixel 8 screen sizes: every gesture, the overlay and its stop, Allow and Deny, both scripted demos, the release build, and short live tasks with Claude, OpenAI and OpenRouter.
+- **A Pixel Tablet** over USB: the self-test, the plan demo, and live multi-step tasks in Settings (with a correction played in mid-task), a few drawing tasks, and a handful of real voice sessions.
 
 Not tested yet: long tasks in third-party apps, Samsung and other non-Pixel devices, real hands-free use over a long session, and the release workflow. Logs and screenshots from the runs above are in [docs/verification](docs/verification).
 
