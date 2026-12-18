@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.AlarmClock
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -26,7 +27,10 @@ import dev.jetstream.core.device.SystemSetting
 import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.SetTextResult
 import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.device.NodeAction
+import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
+import dev.jetstream.core.gesture.Point
 import dev.jetstream.core.screen.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -71,9 +75,30 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         super.onDestroy()
     }
 
-    /** Only the time matters: [awaitIdle] treats a pause in these as the screen having come to rest. */
+    @Volatile
+    private var changes = 0L
+
+    /** The time matters to [awaitIdle], which treats a pause in these as the screen having come to rest; the count to [screenChanges]. */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.packageName != packageName) lastScreenChange = SystemClock.uptimeMillis()
+        val from = event?.packageName?.toString() ?: return
+        // The status bar's clock and icons change on their own; JetStream's own pill and ripples are not the app reacting.
+        if (from != packageName && from != SYSTEM_UI && event.eventType and COUNTED_EVENTS != 0) changes++
+    }
+
+    override fun screenChanges(): Long = changes
+
+    override suspend fun actAt(at: Point, action: NodeAction): Boolean = withContext(Dispatchers.Default) {
+        val done = tree.act(at.x.toInt(), at.y.toInt(), action) {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && performGlobalAction(GLOBAL_ACTION_DPAD_CENTER)
+        }
+        Log.i(TAG, "press: ${action.name} at ${at.x.toInt()},${at.y.toInt()} -> ${done ?: "nothing there takes it"}")
+        done == true
+    }
+
+    override suspend fun showHandOff(text: String?, spot: Bounds?) = withContext(Dispatchers.Main) {
+        Log.i(TAG, if (text == null) "hand-off: over" else "hand-off: asking the user to tap${spot?.let { " at ${it.centerX.toInt()},${it.centerY.toInt()}" } ?: ""}")
+        overlay.showSpot(if (text == null) null else spot)
     }
 
     override suspend fun awaitIdle(quietMs: Long, maxMs: Long) {
@@ -206,15 +231,26 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         tree.focusedInput()?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) ?: false
     }
 
-    override suspend fun globalAction(action: GlobalAction): Boolean = performGlobalAction(
-        when (action) {
-            GlobalAction.BACK -> GLOBAL_ACTION_BACK
-            GlobalAction.HOME -> GLOBAL_ACTION_HOME
-            GlobalAction.RECENTS -> GLOBAL_ACTION_RECENTS
-            GlobalAction.NOTIFICATIONS -> GLOBAL_ACTION_NOTIFICATIONS
-            GlobalAction.QUICK_SETTINGS -> GLOBAL_ACTION_QUICK_SETTINGS
-        }
-    )
+    override suspend fun globalAction(action: GlobalAction): Boolean {
+        val keys = action in setOf(GlobalAction.DPAD_UP, GlobalAction.DPAD_DOWN, GlobalAction.DPAD_LEFT, GlobalAction.DPAD_RIGHT, GlobalAction.DPAD_CENTER)
+        // The arrow and centre keys came in Android 13.
+        if (keys && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return performGlobalAction(globalActionId(action))
+    }
+
+    @android.annotation.SuppressLint("InlinedApi")
+    private fun globalActionId(action: GlobalAction): Int = when (action) {
+        GlobalAction.BACK -> GLOBAL_ACTION_BACK
+        GlobalAction.HOME -> GLOBAL_ACTION_HOME
+        GlobalAction.RECENTS -> GLOBAL_ACTION_RECENTS
+        GlobalAction.NOTIFICATIONS -> GLOBAL_ACTION_NOTIFICATIONS
+        GlobalAction.QUICK_SETTINGS -> GLOBAL_ACTION_QUICK_SETTINGS
+        GlobalAction.DPAD_UP -> GLOBAL_ACTION_DPAD_UP
+        GlobalAction.DPAD_DOWN -> GLOBAL_ACTION_DPAD_DOWN
+        GlobalAction.DPAD_LEFT -> GLOBAL_ACTION_DPAD_LEFT
+        GlobalAction.DPAD_RIGHT -> GLOBAL_ACTION_DPAD_RIGHT
+        GlobalAction.DPAD_CENTER -> GLOBAL_ACTION_DPAD_CENTER
+    }
 
     override suspend fun launchableApps(): List<AppInfo> = withContext(Dispatchers.Default) {
         val now = SystemClock.uptimeMillis()
@@ -245,6 +281,9 @@ class JetStreamAccessibilityService : AccessibilityService(), DeviceController {
         const val TAG = "JetStream"
         private const val DOUBLE_PRESS_MS = 500L
         private const val APP_CACHE_MS = 60_000L
+        private const val SYSTEM_UI = "com.android.systemui"
+        private const val COUNTED_EVENTS = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED
 
         private val instance = MutableStateFlow<JetStreamAccessibilityService?>(null)
         val connected: StateFlow<JetStreamAccessibilityService?> get() = instance

@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.jetstream.app.R
 import dev.jetstream.core.agent.PlanItem
+import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -203,6 +204,9 @@ class OverlayController(
     }
 
     fun showTouches(gesture: Gesture) = ripple.show(gesture)
+
+    /** Rings the place the user is asked to tap, until called with null. It takes no touches itself. */
+    fun showSpot(spot: Bounds?) = ripple.spot(spot)
 
     /** While the agent's finger is down the pill must not swallow the touch. */
     fun setPassThrough(enabled: Boolean) {

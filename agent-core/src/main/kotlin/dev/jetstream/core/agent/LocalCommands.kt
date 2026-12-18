@@ -23,7 +23,7 @@ class LocalCommands(
     riskGate: RiskGate? = null,
     confirm: suspend (RiskyTarget) -> Boolean = { false },
 ) {
-    private val executor = ToolExecutor(device, policy, askUser = { null }, riskGate, confirm)
+    private val executor = ToolExecutor(device, policy, askUser = { null }, riskGate, confirm = confirm)
 
     /** What to tell the user once it is done, or null when the model should take the request instead. */
     suspend fun run(request: String): String? = when (val command = parse(request)) {

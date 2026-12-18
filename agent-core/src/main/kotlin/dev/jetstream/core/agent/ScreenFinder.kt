@@ -5,6 +5,10 @@ import kotlin.math.abs
 
 /** Finds controls on the live screen by what they are labelled, so the model does not have to aim. */
 object ScreenFinder {
+    /** The smallest labelled element in the window in use that holds [point]. */
+    fun at(elements: List<UiElement>, point: dev.jetstream.core.gesture.Point): UiElement? =
+        elements.filter { it.inUse && it.text.isNotBlank() && it.bounds.contains(point) }.minByOrNull { it.bounds.width * it.bounds.height }
+
     fun normal(text: String): String = text.lowercase().replace(Regex("\\s+"), " ").trim()
 
     /** Elements labelled [text] in reading order: exact matches if there are any, else labels starting with it, else containing it. */

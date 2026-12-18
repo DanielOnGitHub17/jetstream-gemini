@@ -2,6 +2,8 @@ package dev.jetstream.core.agent
 
 import dev.jetstream.core.device.AppMatcher
 import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.NodeAction
+import dev.jetstream.core.device.Screenshot
 import dev.jetstream.core.device.GlobalAction
 import dev.jetstream.core.device.SetTextResult
 import dev.jetstream.core.device.SettingsPage
@@ -20,7 +22,8 @@ import dev.jetstream.core.tools.ImagePoint
 import dev.jetstream.core.tools.Key
 import kotlinx.coroutines.delay
 
-data class ToolOutcome(val message: String, val isError: Boolean = false)
+/** [unrepeatable] says why the step must not be saved for repeating without the model, as when it worked only another way. */
+data class ToolOutcome(val message: String, val isError: Boolean = false, val unrepeatable: String? = null)
 
 /** Runs one validated action on the device, after the safety gate has had its say. */
 class ToolExecutor(
@@ -28,8 +31,15 @@ class ToolExecutor(
     private val policy: SafetyPolicy,
     private val askUser: suspend (String) -> String?,
     private val riskGate: RiskGate? = null,
+    /** The last look at the screen, while nothing has been done since it was taken. */
+    private val lastLook: () -> Screenshot? = { null },
     private val confirm: suspend (RiskyTarget) -> Boolean = { false },
 ) {
+    private val check = TouchCheck(device)
+
+    /** Off while saved steps are repeated: each of those is checked against the screen it led to last time instead. */
+    var checking = true
+
     /** Where the last touch landed, which is the pane a bare "scroll down" most likely means. */
     private var lastTouched: Point? = null
 
@@ -37,14 +47,14 @@ class ToolExecutor(
         blockedReason(action)?.let { return ToolOutcome(it, isError = true) }
         deniedReason(action, mapper)?.let { return ToolOutcome(it, isError = true) }
         return when (action) {
-            is AgentAction.Tap -> gesture(mapper) { Gestures.tap(it.point(action.at)) }
-            is AgentAction.DoubleTap -> gesture(mapper) { Gestures.doubleTap(it.point(action.at)) }
-            is AgentAction.LongPress -> gesture(mapper) { Gestures.longPress(it.point(action.at), action.durationMs) }
+            is AgentAction.Tap -> mapper?.let { press(it.point(action.at)) } ?: NO_MAPPER
+            is AgentAction.DoubleTap -> gesture(mapper, "double tap") { Gestures.doubleTap(it.point(action.at)) }
+            is AgentAction.LongPress -> mapper?.let { press(it.point(action.at), action.durationMs) } ?: NO_MAPPER
             is AgentAction.Swipe ->
-                gesture(mapper) { Gestures.swipe(it.point(action.from), it.point(action.to), action.durationMs) }
+                gesture(mapper, "swipe") { Gestures.swipe(it.point(action.from), it.point(action.to), action.durationMs) }
             is AgentAction.Drag ->
-                gesture(mapper) { Gestures.drag(it.point(action.from), it.point(action.to), action.holdMs) }
-            is AgentAction.Pinch -> gesture(mapper) {
+                gesture(mapper, "drag") { Gestures.drag(it.point(action.from), it.point(action.to), action.holdMs) }
+            is AgentAction.Pinch -> gesture(mapper, "pinch") {
                 Gestures.pinch(
                     it.point(action.center),
                     it.distanceToDisplay(action.startDistance),
@@ -52,7 +62,7 @@ class ToolExecutor(
                     it.displayBounds,
                 )
             }
-            is AgentAction.MultiTouch -> gesture(mapper) { m ->
+            is AgentAction.MultiTouch -> gesture(mapper, "touch") { m ->
                 Gesture(action.strokes.map { s -> Stroke(s.points.map { m.point(it) }, s.startMs, s.durationMs) })
             }
             is AgentAction.TypeText -> typeText(action)
@@ -68,6 +78,7 @@ class ToolExecutor(
                 if (answer.isNullOrEmpty()) ToolOutcome("The user did not answer. Do not proceed with that step.", isError = true)
                 else ToolOutcome("The user answered: $answer")
             }
+            is AgentAction.AskUserToTap -> askToTap(action, mapper)
             is AgentAction.UpdatePlan -> ToolOutcome("Plan shown to the user.")
             is AgentAction.TapText -> tapText(action)
             is AgentAction.SetToggle -> setToggle(action)
@@ -129,7 +140,12 @@ class ToolExecutor(
             is AgentAction.Tap -> mapper?.let { gate.targetAt(it.point(action.at), device.uiTree()) }
             is AgentAction.DoubleTap -> mapper?.let { gate.targetAt(it.point(action.at), device.uiTree()) }
             is AgentAction.TypeText -> if (action.submit) gate.submitTarget(device.uiTree()) else null
-            is AgentAction.PressKey -> if (action.key == Key.ENTER) gate.submitTarget(device.uiTree()) else null
+            is AgentAction.PressKey -> when (action.key) {
+                Key.ENTER -> gate.submitTarget(device.uiTree())
+                // The centre key presses whatever holds the focus.
+                Key.DPAD_CENTER -> device.uiTree().firstOrNull { it.focused && it.inUse }?.let(gate::target)
+                else -> null
+            }
             else -> null
         }
         return refusal(target)
@@ -153,11 +169,100 @@ class ToolExecutor(
         return find(tree) to tree
     }
 
-    private suspend fun tapOn(element: UiElement, tree: List<UiElement>): String? {
+    private suspend fun tapOn(element: UiElement, tree: List<UiElement>): ToolOutcome {
         val at = Point(element.bounds.centerX, element.bounds.centerY)
-        refusal(riskGate?.let { it.target(element) ?: it.targetAt(at, tree) })?.let { return it }
+        refusal(riskGate?.let { it.target(element) ?: it.targetAt(at, tree) })?.let { return ToolOutcome(it, isError = true) }
+        return press(at, label = element.text, tree = tree)
+    }
+
+    /**
+     * Taps at [at], or holds for [holdMs], and checks that the screen changed. When it did not, the control is pressed the
+     * other ways the accessibility framework offers, one at a time, until one changes the screen. A control that sends, pays
+     * or deletes is never pressed twice: its effect may only be slow to show.
+     */
+    private suspend fun press(at: Point, holdMs: Long? = null, label: String? = null, tree: List<UiElement>? = null): ToolOutcome {
+        val screen = tree ?: device.uiTree()
+        val what = label?.let { "\"${ScreenFinder.normal(it).take(60)}\"" } ?: ScreenFinder.at(screen, at)?.let { "\"${ScreenFinder.normal(it.text).take(60)}\"" }
+        val before = if (checking) check.before(lastLook()) else null
         lastTouched = at
-        return if (device.dispatch(Gestures.tap(at))) null else "The system did not perform the tap."
+        val first = if (holdMs == null) Gestures.tap(at) else Gestures.longPress(at, holdMs)
+        if (!device.dispatch(first)) return ToolOutcome("The system did not perform the ${if (holdMs == null) "tap" else "long press"}.", isError = true)
+        val verb = if (holdMs == null) "Tapped" else "Long-pressed"
+        when (before?.let { check.changed(it) }) {
+            true -> return ToolOutcome("$verb ${what ?: "there"}; the screen changed.")
+            null -> return ToolOutcome("$verb ${what ?: "there"}. Check the next screenshot to see what it did.")
+            false -> Unit
+        }
+        if (mustNotRepeat(at, screen, label)) {
+            return ToolOutcome(
+                "$verb ${what ?: "there"}, but the screen has not changed yet. It sends, pays or deletes, so it was not pressed again: " +
+                    "look at the next screenshot before doing anything more with it.",
+                isError = true,
+                unrepeatable = CHANGED_NOTHING,
+            )
+        }
+        val tried = mutableListOf(if (holdMs == null) "a tap" else "a long press")
+        for (way in if (holdMs == null) LADDER else LONG_LADDER) {
+            val again = ScreenBefore(before.app, before.signature, device.screenChanges(), before.picture)
+            val done = when (way) {
+                null -> device.dispatch(Gesture(listOf(Stroke(listOf(at), 0, SLOW_TAP_MS))))
+                else -> device.actAt(at, way)
+            }
+            val how = way?.described ?: "a slower tap"
+            if (!done) {
+                tried += "$how (nothing there takes it)"
+                continue
+            }
+            if (check.changed(again, LADDER_WAIT_MS) != false) {
+                return ToolOutcome(
+                    "${what ?: "The control"} did not react to a plain ${tried.first().removePrefix("a ")}, so it was pressed with $how, and the screen changed.",
+                    unrepeatable = "a press worked only by $how",
+                )
+            }
+            tried += how
+        }
+        return ToolOutcome(nothingHappened(what, tried, screen), isError = true, unrepeatable = CHANGED_NOTHING)
+    }
+
+    /** Never pressed a second time: a send that is slow to show must not go out twice. */
+    private fun mustNotRepeat(at: Point, tree: List<UiElement>, label: String?): Boolean {
+        val here = listOfNotNull(label) + tree.filter { it.inUse && it.bounds.contains(at) && it.text.isNotBlank() }.map { it.text }
+        return here.any { text -> riskGate?.match(text) != null || NEVER_TWICE.containsMatchIn(text) }
+    }
+
+    private fun nothingHappened(what: String?, tried: List<String>, tree: List<UiElement>): String {
+        val few = tree.count { it.inUse } < FEW_ELEMENTS
+        return "Nothing happened at ${what ?: "that spot"}: JetStream tried ${tried.joinToString(", ")}, and the screen stayed the same after each. " +
+            "This control does not take presses from assistants. Android lets apps mark controls, such as account menus and sign-in pages, " +
+            "as hidden from assistants" + (if (few) ", and this screen lists far fewer elements than it shows" else "") + ". Do not tap it again. " +
+            "Reach the same thing another way: a swipe on a nearby control (a swipe down or up on the account picture switches accounts in Google apps), " +
+            "the same option in a menu or a settings page, press_key dpad keys to move the focus and dpad_center to press it, or open_url or start_intent. " +
+            "If no other way is left, call ask_user_to_tap with the label as it reads on screen, then carry on with the rest."
+    }
+
+    /** Shows the user what to tap, and waits until the screen changes or the time runs out. */
+    private suspend fun askToTap(action: AgentAction.AskUserToTap, mapper: CoordinateMapper?): ToolOutcome {
+        val tree = device.uiTree()
+        val spot = action.at?.let { p -> mapper?.point(p) }?.let { Bounds(it.x - SPOT_HALF, it.y - SPOT_HALF, it.x + SPOT_HALF, it.y + SPOT_HALF) }
+            ?: ScreenFinder.labelled(tree, action.label).firstOrNull()?.bounds
+        val label = action.label.trim().take(60)
+        val before = check.before(null)
+        device.showHandOff("Tap \u201c$label\u201d for me", spot)
+        try {
+            var waited = 0L
+            while (waited < HAND_OFF_MS) {
+                if (check.changed(before, HAND_OFF_POLL_MS) == true) {
+                    return ToolOutcome("The user tapped \"$label\" and the screen changed. Look at it and carry on.", unrepeatable = "the user tapped for it")
+                }
+                waited += HAND_OFF_POLL_MS
+            }
+        } finally {
+            device.showHandOff(null, null)
+        }
+        return ToolOutcome(
+            "The user did not tap \"$label\" within ${HAND_OFF_MS / 1000} seconds. Do not tap it yourself. Tell them that this part is theirs to do.",
+            isError = true,
+        )
     }
 
     private suspend fun tapText(action: AgentAction.TapText): ToolOutcome {
@@ -168,8 +273,7 @@ class ToolExecutor(
                 "Labels on this screen: ${ScreenFinder.summary(tree)}.",
             isError = true,
         )
-        tapOn(target, tree)?.let { return ToolOutcome(it, isError = true) }
-        return ToolOutcome("Tapped \"${ScreenFinder.normal(target.text).take(60)}\".")
+        return tapOn(target, tree)
     }
 
     private suspend fun setToggle(action: AgentAction.SetToggle): ToolOutcome {
@@ -181,7 +285,7 @@ class ToolExecutor(
         )
         if (control.checked == action.on) return ToolOutcome("${action.label} is already $wanted. Nothing was changed.")
         if (!control.enabled) return ToolOutcome("The ${action.label} switch is disabled and cannot be changed here.", isError = true)
-        tapOn(control, tree)?.let { return ToolOutcome(it, isError = true) }
+        tapOn(control, tree).let { if (it.isError) return it }
         repeat(LOOKS) {
             delay(LOOK_AGAIN_MS)
             if (ScreenFinder.toggle(device.uiTree(), action.label)?.checked == action.on) {
@@ -261,16 +365,25 @@ class ToolExecutor(
         return ToolOutcome("Scrolled $MAX_SCROLLS times without finding \"${action.text}\".", isError = true)
     }
 
-    private suspend fun gesture(mapper: CoordinateMapper?, build: (CoordinateMapper) -> Gesture): ToolOutcome {
-        if (mapper == null) return ToolOutcome("No screenshot has been taken yet, so coordinates mean nothing.", true)
+    private suspend fun gesture(mapper: CoordinateMapper?, name: String, build: (CoordinateMapper) -> Gesture): ToolOutcome {
+        if (mapper == null) return NO_MAPPER
         val gesture = try {
             build(mapper)
         } catch (e: IllegalArgumentException) {
             return ToolOutcome("Invalid gesture: ${e.message}", isError = true)
         }
+        val before = if (checking) check.before(lastLook()) else null
         lastTouched = gesture.strokes.firstOrNull()?.points?.firstOrNull() ?: lastTouched
-        return if (device.dispatch(gesture)) ToolOutcome("Done.")
-        else ToolOutcome("The system did not perform the gesture.", isError = true)
+        if (!device.dispatch(gesture)) return ToolOutcome("The system did not perform the $name.", isError = true)
+        return when (before?.let { check.changed(it) }) {
+            true -> ToolOutcome("Did the $name; the screen changed.")
+            null -> ToolOutcome("Did the $name. Check the next screenshot to see what it did.")
+            false -> ToolOutcome(
+                "The $name changed nothing on the screen. Do not repeat it as it was: aim elsewhere or reach the target another way.",
+                isError = true,
+                unrepeatable = CHANGED_NOTHING,
+            )
+        }
     }
 
     private suspend fun typeText(action: AgentAction.TypeText): ToolOutcome {
@@ -296,6 +409,11 @@ class ToolExecutor(
             Key.NOTIFICATIONS -> device.globalAction(GlobalAction.NOTIFICATIONS)
             Key.QUICK_SETTINGS -> device.globalAction(GlobalAction.QUICK_SETTINGS)
             Key.ENTER -> device.imeEnter()
+            Key.DPAD_UP -> device.globalAction(GlobalAction.DPAD_UP)
+            Key.DPAD_DOWN -> device.globalAction(GlobalAction.DPAD_DOWN)
+            Key.DPAD_LEFT -> device.globalAction(GlobalAction.DPAD_LEFT)
+            Key.DPAD_RIGHT -> device.globalAction(GlobalAction.DPAD_RIGHT)
+            Key.DPAD_CENTER -> device.globalAction(GlobalAction.DPAD_CENTER)
         }
         return if (ok) ToolOutcome("Pressed ${key.name.lowercase()}.")
         else ToolOutcome("Pressing ${key.name.lowercase()} had no effect.", isError = true)
@@ -352,6 +470,24 @@ class ToolExecutor(
         const val PAGE_SETTLE_MS = 600L
         const val MAX_SCROLLS = 8
         const val SCROLL_MS = 250L
+
+        /** After a plain tap did nothing: the framework's own presses, then a slower touch (null). */
+        val LADDER: List<NodeAction?> = listOf(
+            NodeAction.CLICK, NodeAction.FOCUS_AND_CLICK, NodeAction.KEY_CENTER, NodeAction.SELECT, NodeAction.EXPAND, null,
+        )
+        val LONG_LADDER: List<NodeAction?> = listOf(NodeAction.LONG_CLICK)
+        const val LADDER_WAIT_MS = 600L
+        const val CHANGED_NOTHING = "a touch changed nothing on screen"
+        const val SLOW_TAP_MS = 220L
+        const val FEW_ELEMENTS = 15
+        const val SPOT_HALF = 60f
+        const val HAND_OFF_MS = 60_000L
+        const val HAND_OFF_POLL_MS = 1_000L
+        val NEVER_TWICE = Regex(
+            "\\b(send|post|pay|buy|order|purchase|delete|remove|erase|uninstall|submit|confirm|call|transfer|publish|reply)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        val NO_MAPPER = ToolOutcome("No screenshot has been taken yet, so coordinates mean nothing.", true)
 
         val PASSWORD_REFUSAL = ToolOutcome(
             "Refused: the focused field is a password field. JetStream never types passwords; " +

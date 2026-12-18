@@ -1,0 +1,109 @@
+package dev.jetstream.core.agent
+
+import dev.jetstream.core.device.DeviceController
+import dev.jetstream.core.device.PixelArea
+import dev.jetstream.core.device.Screenshot
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+/**
+ * How the screen stood just before a touch. [picture] is the last look, when nothing has been done since it was taken.
+ * [signature] is null when the element list could not be read.
+ */
+class ScreenBefore(val app: String?, val signature: Int?, val changes: Long, val picture: Screenshot?)
+
+/** Whether a touch did anything, told from the app in front, the element list, the system's change reports and the picture. */
+class TouchCheck(private val device: DeviceController) {
+
+    suspend fun before(picture: Screenshot?): ScreenBefore {
+        // A picture is only worth keeping on a device that can read one back.
+        val comparable = picture?.takeIf { quietly { device.pixels(it, PixelArea(0, 0, 1, 1)) } != null }
+        return ScreenBefore(device.currentPackage(), quietly { ScreenFinder.signature(device.uiTree()) }, device.screenChanges(), comparable)
+    }
+
+    /**
+     * True once the screen has changed since [before], false when it stayed the same for [waitMs], and null when this
+     * device gives nothing to tell by: no change reports and no picture to compare with.
+     */
+    suspend fun changed(before: ScreenBefore, waitMs: Long = WAIT_MS): Boolean? {
+        if (before.signature == null) return null
+        if (before.picture == null && before.changes < 0) {
+            device.awaitIdle(POLL_MS, waitMs)
+            return if (listChanged(before)) true else null
+        }
+        var waited = 0L
+        while (true) {
+            if (listChanged(before)) return true
+            // Without a picture, an app's own report of a change is the best sign left; with one, the picture is surer.
+            if (before.picture == null && before.changes >= 0 && device.screenChanges() > before.changes) return true
+            if (waited >= waitMs) break
+            delay(POLL_MS)
+            waited += POLL_MS
+        }
+        val picture = before.picture ?: return false
+        val now = try {
+            device.screenshot(picture.imageSize, JPEG_QUALITY)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return if (before.changes < 0) null else device.screenChanges() > before.changes
+        }
+        return quietly { Pictures.differ(device, picture, now) } ?: (if (before.changes < 0) null else device.screenChanges() > before.changes)
+    }
+
+    /** A list that cannot be read is taken as changed: nothing is pressed again on a screen that is not known. */
+    private suspend fun listChanged(before: ScreenBefore): Boolean =
+        device.currentPackage() != before.app || (quietly { ScreenFinder.signature(device.uiTree()) } ?: return true) != before.signature
+
+    private suspend fun <T> quietly(read: suspend () -> T): T? = try {
+        read()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    companion object {
+        const val WAIT_MS = 900L
+        const val POLL_MS = 150L
+        private const val JPEG_QUALITY = 70
+    }
+}
+
+/** Compares two screenshots of the same size, leaving out the status bar, whose clock and icons change on their own. */
+object Pictures {
+    suspend fun differ(device: DeviceController, a: Screenshot, b: Screenshot): Boolean? {
+        if (a.imageSize != b.imageSize) return true
+        val top = (a.imageSize.height * STATUS_BAR_SHARE).toInt()
+        val area = PixelArea(0, top, a.imageSize.width, a.imageSize.height - top)
+        val one = device.pixels(a, area) ?: return null
+        val two = device.pixels(b, area) ?: return null
+        return differ(one, two)
+    }
+
+    /**
+     * True when a few sampled pixels changed by more than JPEG noise does. A static screen captured twice comes out the
+     * same, so even a word that changes counts; a blinking caret or a spinner counts too, which only means no retry.
+     */
+    fun differ(one: IntArray, two: IntArray): Boolean {
+        if (one.size != two.size) return true
+        var sampled = 0
+        var changed = 0
+        var i = 0
+        while (i < one.size) {
+            sampled++
+            if (distance(one[i], two[i]) > NOISE) changed++
+            i += STEP
+        }
+        return sampled > 0 && changed >= maxOf(MIN_CHANGED, sampled / CHANGED_ONE_IN)
+    }
+
+    private fun distance(p: Int, q: Int): Int =
+        maxOf(abs((p shr 16 and 0xFF) - (q shr 16 and 0xFF)), abs((p shr 8 and 0xFF) - (q shr 8 and 0xFF)), abs((p and 0xFF) - (q and 0xFF)))
+
+    private const val STATUS_BAR_SHARE = 0.06f
+    private const val STEP = 2
+    private const val NOISE = 60
+    private const val MIN_CHANGED = 6
+    private const val CHANGED_ONE_IN = 50_000
+}

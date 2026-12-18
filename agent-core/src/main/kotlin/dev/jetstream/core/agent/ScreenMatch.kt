@@ -85,12 +85,14 @@ internal enum class Need {
             is AgentAction.PressKey -> when (action.key) {
                 Key.HOME, Key.NOTIFICATIONS, Key.QUICK_SETTINGS -> ANYTHING
                 Key.BACK, Key.RECENTS, Key.ENTER -> SCREEN
+                // Where the focus is cannot be read back on the screens that need these keys.
+                Key.DPAD_UP, Key.DPAD_DOWN, Key.DPAD_LEFT, Key.DPAD_RIGHT, Key.DPAD_CENTER -> NEVER
             }
             is AgentAction.Tap, is AgentAction.DoubleTap, is AgentAction.LongPress, is AgentAction.Swipe -> PIXELS
             is AgentAction.Drag, is AgentAction.Pinch, is AgentAction.MultiTouch,
             is AgentAction.SetAlarm, is AgentAction.OpenUrl, is AgentAction.StartIntent, is AgentAction.SetClipboard,
             // Play and pause are one key, so what it does depends on what is playing.
-            is AgentAction.PressMediaKey, is AgentAction.AskUser, is AgentAction.Scroll -> NEVER
+            is AgentAction.PressMediaKey, is AgentAction.AskUser, is AgentAction.AskUserToTap, is AgentAction.Scroll -> NEVER
         }
 
         /** Where a bare-coordinates touch lands first. */
@@ -301,6 +303,7 @@ internal class WatchedDevice(private val device: DeviceController, private val p
     private suspend fun touching(act: suspend () -> Boolean): Boolean = touching({ it }, act)
 
     override suspend fun dispatch(gesture: Gesture) = touching { device.dispatch(gesture) }
+    override suspend fun actAt(at: dev.jetstream.core.gesture.Point, action: dev.jetstream.core.device.NodeAction) = touching { device.actAt(at, action) }
     override suspend fun setText(text: String, replace: Boolean) = touching({ it == SetTextResult.OK }) { device.setText(text, replace) }
     override suspend fun imeEnter() = touching { device.imeEnter() }
     override suspend fun globalAction(action: GlobalAction) = touching { device.globalAction(action) }

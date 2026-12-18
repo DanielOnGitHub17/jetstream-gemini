@@ -28,7 +28,8 @@ class OpenAiEars(
     private val keywords: () -> List<String>,
     private val pauseMs: () -> Long,
 ) {
-    class Heard(val text: String?, val failed: Boolean = false, val missedSpeech: Boolean = false)
+    /** [amid] when the words came out of sound that went on without a pause: music, or a room full of talk. */
+    class Heard(val text: String?, val failed: Boolean = false, val missedSpeech: Boolean = false, val amid: Boolean = false)
 
     private val feed = ConcurrentLinkedQueue<ShortArray>()
 
@@ -46,7 +47,19 @@ class OpenAiEars(
 
     /** Listens for one utterance, however many pauses it has. Null text with nothing else set means nobody spoke. */
     @SuppressLint("MissingPermission")
-    suspend fun listen(onBegin: () -> Unit, onReady: () -> Unit, onPartial: (String) -> Unit, onSentence: (String) -> Unit = {}): Heard = withContext(Dispatchers.IO) {
+    /**
+     * While [quickLooks] says so, which is while a task runs, sound that goes on without a pause is looked at every
+     * [QUICK_EVERY_MS], and at once when a voice rises over it: what the latest seconds hold goes to [onQuick], with
+     * true when a voice rose. That is how a stop said over music acts before the music ends.
+     */
+    suspend fun listen(
+        onBegin: () -> Unit,
+        onReady: () -> Unit,
+        onPartial: (String) -> Unit,
+        onSentence: (String) -> Unit = {},
+        quickLooks: () -> Boolean = { false },
+        onQuick: (String, Boolean) -> Unit = { _, _ -> },
+    ): Heard = withContext(Dispatchers.IO) {
         val key = apiKey() ?: return@withContext Heard(null, failed = true)
         val transcriber = OpenAiTranscriber(key)
         val base = pauseMs().coerceAtLeast(SHORTEST_HOLD_MS)
@@ -71,7 +84,23 @@ class OpenAiEars(
         // The words as they stood at an earlier pause, and at a later one when sound went on and no word was added.
         var settled: String? = null
         var unchanged: String? = null
+        var looking: Deferred<Unit>? = null
+        var risen: Deferred<Unit>? = null
+        var lookedAt = 0L
         val started = SystemClock.elapsedRealtime()
+        fun quickLook(pcm: ShortArray, rose: Boolean, scope: CoroutineScope): Deferred<Unit> {
+            val at = collector.soundMs
+            val asked = SystemClock.elapsedRealtime()
+            return scope.async {
+                runCatching { transcriber.transcribe(pcm, RATE, words) }.onSuccess { text ->
+                    Log.i(TAG, "ears: quick look (%s) at %.1f s of sound, %d ms of audio, words in %d ms".format(
+                        if (rose) "a voice rose" else "every ${QUICK_EVERY_MS / 1000.0} s", at / 1000.0, pcm.size * 1000 / RATE, SystemClock.elapsedRealtime() - asked,
+                    ))
+                    if (text.isNotBlank()) withContext(Dispatchers.Main) { onQuick(text, rose) }
+                }
+                Unit
+            }
+        }
         try {
             recorder?.startRecording()
             Log.i(TAG, "ears: listening, microphone ${if (recorder == null) "unavailable" else "open"}")
@@ -86,6 +115,15 @@ class OpenAiEars(
                     buffer.copyOf(read)
                 }
                 val event = collector.add(frame)
+                if (collector.isOpen && quickLooks()) {
+                    collector.takeSurge()?.let { samples ->
+                        if (risen?.isActive != true) risen = quickLook(collector.tail(samples * 1000L / RATE), rose = true, CoroutineScope(coroutineContext))
+                    }
+                    if (collector.soundMs >= QUICK_FROM_MS && collector.soundMs - lookedAt >= QUICK_EVERY_MS && looking?.isActive != true) {
+                        lookedAt = collector.soundMs
+                        looking = quickLook(collector.tail(QUICK_WINDOW_MS), rose = false, CoroutineScope(coroutineContext))
+                    }
+                } else if (!collector.isOpen) lookedAt = 0
                 finished.getAndSet(null)?.takeIf { collector.isOpen && it.first == stretch }?.let { (_, samples, text) ->
                     Log.i(TAG, "ears: talk with no pause; passing on what was said so far and listening on")
                     collector.trim(samples)
@@ -108,7 +146,7 @@ class OpenAiEars(
                 }
                 unchanged?.takeIf { collector.isOpen }?.let { text ->
                     Log.i(TAG, "ears: sound went on but no word was added; taken as over")
-                    return@withContext Heard(text)
+                    return@withContext Heard(text, amid = true)
                 }
                 when (event) {
                     null -> if (!collector.isOpen && SystemClock.elapsedRealtime() - started > QUIET_SESSION_MS) return@withContext Heard(null)
@@ -182,7 +220,7 @@ class OpenAiEars(
                             "ears: %.1f s of speech, text %d ms after it was taken as over; went on %d times after a pause; voice %.0f dB, room %.0f dB, %d ms of quieter sound not counted"
                                 .format(seconds, SystemClock.elapsedRealtime() - ended, resumes, collector.speakerDb, collector.roomDb, collector.passedOverMs),
                         )
-                        return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank() && !passedOn)
+                        return@withContext Heard(text.takeIf { it.isNotBlank() }, missedSpeech = text.isBlank() && !passedOn, amid = passedOn || seconds * 1000 >= LONGEST_MS - 200)
                     }
                 }
             }
@@ -194,6 +232,8 @@ class OpenAiEars(
         } finally {
             ahead?.cancel()
             checking?.cancel()
+            looking?.cancel()
+            risen?.cancel()
             runCatching { recorder?.stop() }
             recorder?.release()
         }
@@ -217,5 +257,9 @@ class OpenAiEars(
         const val ASK_AGAIN_FROM_S = 2.0f
         val SENTENCE_END = Regex("[.?!][\"')\\]]*\\s*$")
         const val REST_MS = 60_000L
+        const val LONGEST_MS = 30_000L
+        const val QUICK_FROM_MS = 1_500L
+        const val QUICK_EVERY_MS = 1_500L
+        const val QUICK_WINDOW_MS = 2_500L
     }
 }

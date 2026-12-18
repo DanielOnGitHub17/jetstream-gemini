@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import dev.jetstream.core.device.NodeAction
 import dev.jetstream.core.device.UiElement
 import dev.jetstream.core.gesture.Bounds
 
@@ -43,6 +44,44 @@ class UiTreeReader(private val service: AccessibilityService) {
         dropStaleNodes()
         service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { return it }
         return service.windows.firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+    }
+
+    /**
+     * Performs [action] on the innermost node under ([x], [y]) in the topmost app window there, or on the nearest node
+     * around it that offers the action. Null when no node there offers it, else whether the app took it.
+     */
+    fun act(x: Int, y: Int, action: NodeAction, centreKey: () -> Boolean): Boolean? {
+        dropStaleNodes()
+        val window = service.windows
+            .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .firstOrNull { w -> Rect().also(w::getBoundsInScreen).contains(x, y) } ?: return null
+        val root = window.root ?: return null
+        val wanted = when (action) {
+            NodeAction.CLICK, NodeAction.FOCUS_AND_CLICK -> AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK
+            NodeAction.SELECT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT
+            NodeAction.EXPAND -> AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND
+            NodeAction.KEY_CENTER -> AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS
+            NodeAction.LONG_CLICK -> AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK
+        }
+        val target = generateSequence(innermost(root, x, y, 0)) { it.parent }.firstOrNull { node -> node.actionList.any { it.id == wanted.id } }
+            ?: return null
+        return when (action) {
+            NodeAction.FOCUS_AND_CLICK -> {
+                target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            NodeAction.KEY_CENTER -> target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) && centreKey()
+            else -> target.performAction(wanted.id)
+        }
+    }
+
+    private fun innermost(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): AccessibilityNodeInfo? {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser || !Rect().also(node::getBoundsInScreen).contains(x, y)) return null
+        for (i in node.childCount - 1 downTo 0) {
+            val child = node.getChild(i) ?: continue
+            innermost(child, x, y, depth + 1)?.let { return it }
+        }
+        return node
     }
 
     private fun collect(node: AccessibilityNodeInfo, inUse: Boolean, out: MutableList<UiElement>, depth: Int) {

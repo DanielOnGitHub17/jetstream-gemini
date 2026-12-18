@@ -119,6 +119,21 @@ class SpeechDuringTaskTest {
         assertIs<AgentOutcome.Completed>(task.await())
     }
 
+    /** Music or talk that never pauses keeps the recognizer busy; once it has held one step, it holds no more. */
+    @Test
+    fun `sound that goes on without end holds the task once, not at every step`() = runTest {
+        lateinit var loop: AgentLoop
+        loop = loop(StepSession(listOf(tools(tap("a")), tools(tap("b")), tools(tap("c")), done("Done."))) { loop.userSpeaking(true) })
+        val task = async { loop.run("tap three things") }
+
+        advanceTimeBy(4001)
+        runCurrent()
+        assertEquals(3, device.gestures.size, "after the first hold ran out the later steps went ahead at once")
+        assertEquals(1, events.count { it == AgentEvent.HeldForSpeech })
+        advanceUntilIdle()
+        assertIs<AgentOutcome.Completed>(task.await())
+    }
+
     @Test
     fun `an utterance cancels the reply that is streaming and the same turn is sent again with it`() = runTest {
         val session = SlowSession(ArrayDeque(listOf(tools(tap("a")), done("Left it alone."))))

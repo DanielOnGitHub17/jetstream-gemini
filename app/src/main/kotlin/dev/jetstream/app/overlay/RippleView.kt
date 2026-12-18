@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
 import dev.jetstream.core.gesture.Point
 
@@ -28,6 +29,32 @@ class RippleView(context: Context) : View(context) {
         strokeWidth = 6f * density
     }
     private val origin = IntArray(2)
+    private var spot: Bounds? = null
+    private var pulse: ValueAnimator? = null
+    private var spotPhase = 0f
+    private val spotRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFACC15.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 4f * density
+    }
+
+    /** A pulsing ring around [bounds], or none when it is null. */
+    fun spot(bounds: Bounds?) {
+        spot = bounds
+        pulse?.cancel()
+        pulse = bounds?.let {
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = PULSE_MS
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener { a ->
+                    spotPhase = a.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+        invalidate()
+    }
 
     fun show(gesture: Gesture) {
         gesture.strokes.forEach { stroke ->
@@ -50,6 +77,11 @@ class RippleView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(origin)
         canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
+        spot?.let { b ->
+            val grow = (6f + 10f * spotPhase) * density
+            spotRing.alpha = ((1f - spotPhase) * 255).toInt().coerceIn(60, 255)
+            canvas.drawRoundRect(b.left - grow, b.top - grow, b.right + grow, b.bottom + grow, 16f * density, 16f * density, spotRing)
+        }
         for (mark in marks) {
             val alpha = ((1f - mark.progress) * 200).toInt().coerceIn(0, 255)
             val first = mark.points.first()
@@ -72,5 +104,6 @@ class RippleView(context: Context) : View(context) {
     private companion object {
         const val FADE_MS = 450L
         const val MAX_MS = 4000L
+        const val PULSE_MS = 1100L
     }
 }

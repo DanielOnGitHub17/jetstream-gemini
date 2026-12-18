@@ -22,6 +22,8 @@ class Utterance(
     /** Every reading the recognizer offered, best first. */
     val alternatives: List<String> = emptyList(),
     val voice: suspend () -> VoiceMatch = { VoiceMatch.UNKNOWN },
+    /** Heard inside sound that went on without a pause, such as music or a room full of talk, so it may be a lyric or someone else's. */
+    val amidSound: Boolean = false,
 ) {
     /** How it was settled, for the log: what the sorter said and how long it took, and what the voice was found to be. */
     var verdict: Verdict? = null
@@ -149,8 +151,8 @@ class Attention(
             val sort: suspend () -> Verdict = { sort(utterance, before) }
             when (before) {
                 Moment.Idle -> idle(said, addressed, sort, voice::await)
-                is Moment.Working -> working(said, addressed, sort, voice::await)
-                is Moment.Asking -> asking(said, addressed, sort, voice::await)
+                is Moment.Working -> working(said, addressed, utterance.amidSound, sort, voice::await)
+                is Moment.Asking -> asking(said, addressed, utterance.amidSound, sort, voice::await)
                 is Moment.Confirming -> confirming(said, voice::await)
             }.also { voice.cancel() }
         }
@@ -195,7 +197,7 @@ class Attention(
         }
     }
 
-    private suspend fun working(said: String, addressed: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
+    private suspend fun working(said: String, addressed: Boolean, amid: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
         // Pausing for nothing costs a "go on"; pressing on past a "no" can cost a sent message.
         if (isObjection(said)) return Hearing.Pause
         when (Triage.local(said)) {
@@ -212,7 +214,8 @@ class Attention(
             SpeechKind.QUIET -> Hearing.Quiet
             SpeechKind.IGNORE -> if (addressed && !stranger) Hearing.Add(said, sure = false) else Hearing.Ignore
             // With no verdict, words that sound like a protest pause the task: a needless pause costs a "go on".
-            SpeechKind.UNSURE -> if (stranger) Hearing.Ignore else if (soundsAlarmed(said)) Hearing.Pause else Hearing.Add(said, sure = false)
+            // Amid music or chatter a doubtful sentence is most likely a lyric or someone else's, and would only distract the task.
+            SpeechKind.UNSURE -> if (stranger) Hearing.Ignore else if (soundsAlarmed(said)) Hearing.Pause else if (amid) Hearing.Ignore else Hearing.Add(said, sure = false)
             else -> if (stranger) Hearing.Offer(said) else when (verdict.kind) {
                 SpeechKind.RESUME -> Hearing.Resume
                 SpeechKind.CORRECTION -> Hearing.Correct(said)
@@ -222,7 +225,7 @@ class Attention(
         }
     }
 
-    private suspend fun asking(said: String, addressed: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
+    private suspend fun asking(said: String, addressed: Boolean, amid: Boolean, sort: suspend () -> Verdict, voice: suspend () -> VoiceMatch): Hearing {
         if (Triage.isHum(said) || SpokenCommand.of(said) == SpokenCommand.PAUSE) return Hearing.Ignore
         if (addressed && voice() != VoiceMatch.DIFFERENT) return Hearing.Answer(said)
         val verdict = sort()
@@ -231,7 +234,7 @@ class Attention(
         return when (verdict.kind) {
             SpeechKind.STOP -> Hearing.Stop
             // Nothing said while its own question waits is thrown away: whoever asked sees it and may ask again.
-            SpeechKind.IGNORE -> if (stranger) Hearing.Ignore else Hearing.Answer(meant, sure = false)
+            SpeechKind.IGNORE -> if (stranger || amid) Hearing.Ignore else Hearing.Answer(meant, sure = false)
             SpeechKind.ANSWER -> if (stranger) Hearing.Offer(meant) else Hearing.Answer(meant)
             else -> if (stranger) Hearing.Ignore else Hearing.Offer(meant)
         }

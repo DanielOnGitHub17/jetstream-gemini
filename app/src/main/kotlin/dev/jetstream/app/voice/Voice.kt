@@ -74,12 +74,28 @@ class VoiceInput(
     var missedSpeech = false
         private set
 
-    /** Listens for one utterance. Returns null on silence, an error, or when nothing was understood. */
-    suspend fun listen(onBegin: () -> Unit = {}, onReady: () -> Unit = {}, onSentence: (String) -> Unit = {}, onPartial: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+    /** True when the last utterance came out of sound that went on without a pause, such as music. */
+    var lastAmid = false
+        private set
+
+    /**
+     * Listens for one utterance. Returns null on silence, an error, or when nothing was understood. [quickLooks] and
+     * [onQuick] reach OpenAI's recognizer only: see [OpenAiEars.listen].
+     */
+    suspend fun listen(
+        onBegin: () -> Unit = {},
+        onReady: () -> Unit = {},
+        onSentence: (String) -> Unit = {},
+        quickLooks: () -> Boolean = { false },
+        onQuick: (String, Boolean) -> Unit = { _, _ -> },
+        onPartial: (String) -> Unit,
+    ): String? = withContext(Dispatchers.Main) {
         languageUnavailable = false
+        lastAmid = false
         if (!available) return@withContext null
         cloud()?.takeIf { it.usable }?.let { ears ->
-            val heard = ears.listen(onBegin, onReady, onPartial, onSentence)
+            val heard = ears.listen(onBegin, onReady, onPartial, onSentence, quickLooks, onQuick)
+            lastAmid = heard.amid
             missedSpeech = heard.missedSpeech
             troubled = false
             if (!heard.failed) {
@@ -115,10 +131,17 @@ class VoiceInput(
      * the on-device recognizer is asked for one long session cut at pauses; everywhere else, and
      * when that is refused, this is a single utterance.
      */
-    suspend fun listenContinuously(onBegin: () -> Unit, onPartial: (String) -> Unit, onFinal: (String) -> Unit) {
+    suspend fun listenContinuously(
+        onBegin: () -> Unit,
+        onPartial: (String) -> Unit,
+        quickLooks: () -> Boolean = { false },
+        onQuick: (String, Boolean) -> Unit = { _, _ -> },
+        onSentence: (String) -> Unit = {},
+        onFinal: (String) -> Unit,
+    ) {
         val segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDevice && !onDeviceUnusable && !segmentedUnusable && !usingCloud
         if (!segmented) {
-            listen(onBegin, onSentence = onFinal, onPartial = onPartial)?.let(onFinal)
+            listen(onBegin, onSentence = onSentence, quickLooks = quickLooks, onQuick = onQuick, onPartial = onPartial)?.let(onFinal)
             return
         }
         val (last, error) = withContext(Dispatchers.Main) { listenOnce(onDevice = true, onBegin, onPartial, onSegment = onFinal) }

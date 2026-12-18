@@ -2,6 +2,7 @@ package dev.jetstream.core.device
 
 import dev.jetstream.core.gesture.Bounds
 import dev.jetstream.core.gesture.Gesture
+import dev.jetstream.core.gesture.Point
 import dev.jetstream.core.screen.Size
 import kotlinx.coroutines.delay
 
@@ -61,7 +62,17 @@ data class IntentRequest(
     val extras: Map<String, String> = emptyMap(),
 )
 
-enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS }
+enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_CENTER }
+
+/** Ways to press a control other than touching the glass, each one an action the accessibility framework offers on the control itself. */
+enum class NodeAction(val described: String) {
+    CLICK("an accessibility click"),
+    FOCUS_AND_CLICK("focus, then an accessibility click"),
+    SELECT("an accessibility select"),
+    EXPAND("an accessibility expand"),
+    KEY_CENTER("input focus, then the centre key"),
+    LONG_CLICK("an accessibility long click"),
+}
 
 enum class SetTextResult { OK, NO_FOCUSED_FIELD, PASSWORD_FIELD, FAILED }
 
@@ -78,6 +89,18 @@ interface DeviceController {
     suspend fun uiTree(): List<UiElement>
 
     suspend fun dispatch(gesture: Gesture): Boolean
+
+    /**
+     * Performs [action] on the control under [at], or on the nearest one around it that takes the action.
+     * False when nothing there takes it, or the app refused.
+     */
+    suspend fun actAt(at: Point, action: NodeAction): Boolean = false
+
+    /** Grows by one for each change the system reports in another app's windows. Negative when this controller cannot tell. */
+    fun screenChanges(): Long = -1
+
+    /** Shows the user [text] and, when known, the spot to tap; null [text] takes it away. */
+    suspend fun showHandOff(text: String?, spot: Bounds?) = Unit
 
     suspend fun setText(text: String, replace: Boolean): SetTextResult
 

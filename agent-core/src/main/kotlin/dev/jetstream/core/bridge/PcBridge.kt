@@ -31,7 +31,7 @@ class PcBridge(
     confirm: suspend (RiskyTarget) -> Boolean,
     private val config: AgentConfig = AgentConfig(),
 ) {
-    private val executor = ToolExecutor(device, policy, askUser = { null }, riskGate, confirm)
+    private val executor = ToolExecutor(device, policy, askUser = { null }, riskGate, confirm = confirm)
 
     val tools: List<ToolSpec> get() = TOOLS
 

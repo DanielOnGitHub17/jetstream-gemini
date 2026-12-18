@@ -90,10 +90,14 @@ class AgentLoop(
     private val onEvent: (AgentEvent) -> Unit = {},
 ) {
     private val watched = WatchedDevice(device, policy)
-    private val executor = ToolExecutor(watched, policy, askUser, riskGate) { target ->
+    private val executor = ToolExecutor(watched, policy, askUser, riskGate, { freshShot }) { target ->
         learner?.rule("the user was asked to allow a step")
         confirm(target)
     }
+
+    /** The last screenshot, until anything is done that may have changed the screen since. */
+    @Volatile
+    private var freshShot: dev.jetstream.core.device.Screenshot? = null
     private var learner: ShortcutLearner? = null
 
     /** True once the model has asked for an action in this run. */
@@ -200,8 +204,13 @@ class AgentLoop(
 
     val isPaused: Boolean get() = paused.value
 
+    /** True once a hold has run out during the sound that is still going on: music or talk that never ends must not hold every step. */
+    @Volatile
+    private var heldOut = false
+
     /** True from the moment the recognizer hears speech until the final transcript is in. */
     fun userSpeaking(active: Boolean) {
+        if (!active) heldOut = false
         speaking.value = active
     }
 
@@ -367,6 +376,7 @@ class AgentLoop(
     private suspend fun repeat(request: String, run: SavedRun, match: ScreenMatch): Repeat {
         val started = clock()
         val done = ArrayList<String>()
+        executor.checking = false
         val stopped = try {
             repeatSteps(run, match, done)
         } catch (e: CancellationException) {
@@ -375,6 +385,8 @@ class AgentLoop(
             throw e
         } catch (e: Exception) {
             "the screen could not be read (${e.javaClass.simpleName})"
+        } finally {
+            executor.checking = true
         }
         onEvent(AgentEvent.Repeated(done.size, clock() - started, stopped))
         if (stopped != null && done.isNotEmpty()) drop(request, stopped)
@@ -422,7 +434,7 @@ class AgentLoop(
             " These steps have already taken effect. Do not do one again that sent, " +
             "added or changed something. Look at the screen and finish the request from here, unless the user has asked for something else since."
 
-    private fun holdsForSpeech() = speaking.value && config.speechHoldMs > 0
+    private fun holdsForSpeech() = speaking.value && config.speechHoldMs > 0 && !heldOut
 
     /** Waits out a pause, and gives a user who has started talking a moment to finish the sentence. */
     private suspend fun hold() {
@@ -430,7 +442,7 @@ class AgentLoop(
             paused.first { !it }
             if (!holdsForSpeech()) return
             onEvent(AgentEvent.HeldForSpeech)
-            if (withTimeoutOrNull(config.speechHoldMs) { speaking.first { !it } } == null) speaking.value = false
+            if (withTimeoutOrNull(config.speechHoldMs) { speaking.first { !it } } == null) heldOut = true
             if (!paused.value) return
         }
     }
@@ -604,6 +616,8 @@ class AgentLoop(
                 } catch (e: Exception) {
                     ToolOutcome("The action failed: ${e.message ?: e.javaClass.simpleName}", isError = true)
                 }
+                if (action !is AgentAction.UpdatePlan && action !is AgentAction.TakeScreenshot) freshShot = null
+                outcome.unrepeatable?.let { learner?.rule(it) }
                 following { it.acted(call, action, outcome, watched, aimed) }
                 if (!outcome.isError && (action is AgentAction.Tap || action is AgentAction.DoubleTap || action is AgentAction.LongPress)) touchedByPosition = true
                 outcome
@@ -644,6 +658,7 @@ class AgentLoop(
         val elements = device.uiTree()
         onEvent(AgentEvent.Observed(shot.imageSize, shot.displaySize, elements.size, pkg))
         val seen = Seen(pkg, elements, shot)
+        freshShot = shot
         val inVain = touchedByPosition && lastSeen?.let { sameScreen(it, seen) } == true
         touchedByPosition = false
         tapsInVain = if (inVain) tapsInVain + 1 else 0
@@ -658,7 +673,7 @@ class AgentLoop(
     /** Android lets an app mark a view as sensitive, such as Google's account menu: it is hidden from JetStream and ignores its taps. */
     private fun inVainNote(times: Int) = (if (times == 1) "The last tap changed nothing on the screen." else "The last $times taps changed nothing on the screen.") +
         " Do not tap the same place again. Some screens, such as account menus and sign-in pages, refuse taps from assistants and hide their items" +
-        " from the element list: if what you see in the screenshot is missing from the list, ask the user to tap it, then go on." +
+        " from the element list: if what you see in the screenshot is missing from the list, reach it another way or call ask_user_to_tap, then go on." +
         " Otherwise tap the item by its text or reach it another way."
 
     private fun sameScreen(before: Seen, after: Seen): Boolean =
