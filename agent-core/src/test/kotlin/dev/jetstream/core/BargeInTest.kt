@@ -44,6 +44,14 @@ class BargeInTest {
     }
 
     @Test
+    fun `a stop the recognizer wrote into a line the song sang before is still a stop, and a song's own stop is not`() {
+        assertEquals(Call.Nothing, at(0.0, "City lights, we keep on moving till the morning light."))
+        assertEquals(Call.Stop, at(9.0, "Lights, we stop moving till the morning."))
+        assertEquals(Call.Nothing, at(20.0, "Don't stop me now, I'm having such a good time."))
+        assertEquals(Call.Nothing, at(40.0, "Don't stop me now, I'm having such a good time."))
+    }
+
+    @Test
     fun `a protest pauses, and the overlapping look at the same seconds says the same`() {
         assertEquals(Call.Pause, at(0.0, "it's such a fine and natural sight. No no no."))
         assertEquals(Call.Pause, at(1.5, "no no no"))
