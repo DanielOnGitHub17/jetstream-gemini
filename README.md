@@ -14,6 +14,10 @@ It runs entirely on the device with your own API key and talks to the model prov
 
 *The voice bar opens into a blue flower while JetStream listens or works. The pill under it is the stop button.*
 
+<img src="docs/media/tablet-real-task.gif" width="720" alt="A real task on a Pixel Tablet: JetStream opens Settings search, types bluetooth and stops with the results open, the flower showing each step">
+
+*A real task on a physical Pixel Tablet with GPT-6.1 Terra and Priority replies: "open Settings and search for bluetooth". Three actions, 11 seconds, about $0.01. The start, where Settings shows account details, is cut.*
+
 > **Status: early.** Device control, talking mid-task and the safety gates work on emulators and on one physical Pixel Tablet. Real use so far is short tasks in Settings and a few drawings. See [What has been tested](#what-has-been-tested) before you rely on it.
 >
 > JetStream is an independent project. Its look follows OpenAI's Skydive, but it is not affiliated with or endorsed by OpenAI.
