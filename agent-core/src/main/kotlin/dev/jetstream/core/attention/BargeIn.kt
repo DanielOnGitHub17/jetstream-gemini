@@ -55,12 +55,24 @@ class BargeIn(private val clock: () -> Long = { System.nanoTime() / 1_000_000 })
         val kind = when {
             Attention.isStop(said) || SpokenCommand.of(said) == SpokenCommand.STOP -> Call.Stop
             Attention.isObjection(said) || SpokenCommand.of(said) == SpokenCommand.PAUSE -> Call.Pause
+            stopSungOver(clause, now) -> Call.Stop
             else -> return null
         }
         // A chorus that shouts "stop" comes back again and again; a person who wants it stopped says it now.
         if (repeats(clause, now) >= SONG_REPEATS) return null
         acted += Line(clause, now)
         return kind
+    }
+
+    /**
+     * A recognizer given a song with "stop" said over it tends to write the stop into the line being sung. When a line
+     * heard earlier comes back with a "stop" in it that it did not have, the stop was someone's.
+     */
+    private fun stopSungOver(clause: List<String>, now: Long): Boolean {
+        if (STOP_WORD !in clause) return false
+        val rest = clause.filter { it != STOP_WORD }
+        val earlier = heard.filter { now - it.at >= SAME_MOMENT_MS && contains(it.words, rest) }
+        return rest.size >= MIN_LYRIC_WORDS && earlier.isNotEmpty() && earlier.none { STOP_WORD in it.words }
     }
 
     /**
@@ -116,6 +128,7 @@ class BargeIn(private val clock: () -> Long = { System.nanoTime() / 1_000_000 })
         private const val MIN_CHECKED_WORDS = 2
         private const val MIN_LYRIC_WORDS = 3
         private const val SONG_REPEATS = 2
+        private const val STOP_WORD = "stop"
 
         /** Overlapping looks at the same seconds of sound find the same words; only a later moment counts again. */
         private const val SAME_MOMENT_MS = 6_000L
