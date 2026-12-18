@@ -570,8 +570,8 @@ class AgentRuntime(
         val decidedMs = SystemClock.elapsedRealtime() - heardAt0
         val repaired = utterance.verdict?.heardAs
         when (hearing) {
-            is Hearing.Start -> unsureHearing = unsure || repaired != null || hearing.doubted
-            is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure || repaired != null
+            is Hearing.Start -> unsureHearing = unsure || repaired != null || hearing.doubted || utterance.amidSound
+            is Hearing.Add, is Hearing.Correct, is Hearing.Answer -> unsureHearing = unsureHearing || unsure || repaired != null || utterance.amidSound
             is Hearing.Offer -> offeredUnsure = unsure || repaired != null
             else -> Unit
         }
@@ -686,18 +686,19 @@ class AgentRuntime(
         val words = if (BuildConfig.DEBUG) "\"$said\"" else "${said.split(' ').size} words"
         Log.i(TAG, "heard: offer answered by voice ($how): $words")
         clearSpeech()
-        answerOffer(accept, text)
+        answerOffer(accept, text, byVoice = true)
         return true
     }
 
     /** Yes or No to the words that were offered. Accepted, they count as typed. */
-    fun answerOffer(accept: Boolean, text: String? = null) {
+    fun answerOffer(accept: Boolean, text: String? = null, byVoice: Boolean = false) {
         val offered = mutableState.value.offer ?: return
         dismissOffer()
         // A tap on old words must never be read as the answer to a risky press.
         if (accept && confirmation == null) {
             submit(text ?: offered)
-            unsureHearing = unsureHearing || offeredUnsure
+            // A spoken yes to words it doubted is doubt twice over: anyone in the room can say it.
+            unsureHearing = unsureHearing || offeredUnsure || byVoice
         } else discardAhead()
         offeredUnsure = false
     }

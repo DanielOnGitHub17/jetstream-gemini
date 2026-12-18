@@ -1,5 +1,7 @@
 package dev.jetstream.app.settings
 
+import dev.jetstream.core.device.UiElement
+import dev.jetstream.core.gesture.Bounds
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,10 +10,18 @@ import org.junit.Assert.assertTrue
 
 class ApprovalSettingsTest {
     @Test
-    fun `out of the box nothing stops for a yes`() {
+    fun `out of the box only a request it may have misheard stops for a yes`() {
         val settings = AppSettings()
         assertFalse(settings.askBeforePermanent)
-        assertNull(settings.riskGate())
+        val gate = settings.riskGate { false }!!
+        for (label in listOf("Delete", "Send", "Pay", "Uninstall", "Call")) assertNull(label, gate.match(label))
+        var unsure = false
+        val doubtful = settings.riskGate { unsure }!!
+        val button = UiElement("button", "Delete", Bounds(0f, 0f, 100f, 50f), clickable = true)
+        assertNull(doubtful.target(button))
+        unsure = true
+        for (label in listOf("Delete", "Send", "Pay now", "Uninstall", "Call")) assertTrue(label, doubtful.target(button.copy(text = label))?.unsure == true)
+        assertNull(AppSettings(checkUnsure = false).riskGate())
         assertFalse(settings.agentConfig().askBeforeDeleting)
         assertFalse(settings.copy(strictApprovals = true).agentConfig().strictApprovals)
     }
@@ -24,9 +34,4 @@ class ApprovalSettingsTest {
         assertTrue(settings.copy(strictApprovals = true).agentConfig().strictApprovals)
     }
 
-    @Test
-    fun `the check for misheard sends stays its own choice`() {
-        val gate = AppSettings(checkUnsureSends = true).riskGate { true }!!
-        assertNull(gate.match("Delete"))
-    }
 }

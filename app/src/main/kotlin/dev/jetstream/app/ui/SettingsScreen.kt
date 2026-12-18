@@ -372,7 +372,7 @@ fun SettingsScreen(
 
                 Card {
                     Title("Approvals")
-                    Hint("By default JetStream just does what you ask, deleting and sending included, and never stops for a yes.")
+                    Hint("By default JetStream just does what you ask, deleting and sending included. It stops for a yes only when it is not sure the request was yours or heard right.")
                     Toggle(
                         "Ask before permanent actions",
                         "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill, and the model asks before deleting. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
@@ -384,10 +384,10 @@ fun SettingsScreen(
                         settings.strictApprovals,
                     ) { on -> onChange { it.copy(strictApprovals = on) } }
                     Toggle(
-                        "Check before sending when unsure what it heard",
-                        "When your words were cut off, joined from two halves, taken from a draft, or the recognizer was not confident, JetStream stops before send, post, share or call and shows what it heard. Typed requests and clearly heard ones go straight through.",
-                        settings.checkUnsureSends,
-                    ) { on -> onChange { it.copy(checkUnsureSends = on) } }
+                        "Check when unsure what it heard",
+                        "When your words were cut off, joined from two halves, heard over other talk or sound, answered \"Was that for me?\" by voice, or the recognizer was not confident, JetStream stops before deleting, sending, paying or calling and shows what it heard. Typed requests and clearly heard ones go straight through.",
+                        settings.checkUnsure,
+                    ) { on -> onChange { it.copy(checkUnsure = on) } }
                     Hint("One word or phrase per line, matched as whole words. English only: buttons labelled in other languages, or with an icon and no label, are not caught.")
                     OutlinedTextField(
                         value = settings.riskyTerms,

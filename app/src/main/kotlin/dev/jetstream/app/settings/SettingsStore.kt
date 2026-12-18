@@ -75,8 +75,8 @@ data class AppSettings(
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
     /** Off by default: JetStream deletes, sends and pays as asked, with no Allow or Deny. */
     val askBeforePermanent: Boolean = false,
-    /** Stop before a send, post or call when the request may have been misheard. */
-    val checkUnsureSends: Boolean = false,
+    /** Stop before deleting, sending, paying or calling when the request may have been misheard or meant for someone else. */
+    val checkUnsure: Boolean = true,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
     /** Off by default: only deleting stops for a yes. On adds sending, posting and paying. */
     val strictApprovals: Boolean = false,
@@ -141,7 +141,8 @@ data class AppSettings(
     fun safetyPolicy() = SafetyPolicy(SafetyPolicy.parse(blockedApps))
 
     fun riskGate(unsure: () -> Boolean = { false }): RiskGate? {
-        val sending = if (checkUnsureSends) RiskGate.SENDING_TERMS else emptyList()
+        val sending = if (!checkUnsure) emptyList()
+        else (RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS + RiskGate.SENDING_TERMS).distinct()
         return when {
             !askBeforePermanent -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
             strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
@@ -187,7 +188,7 @@ class SettingsStore(context: Context) {
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
             .putBoolean("askBeforePermanent", s.askBeforePermanent)
-            .putBoolean("checkUnsureSends", s.checkUnsureSends)
+            .putBoolean("checkUnsure", s.checkUnsure)
             .putBoolean("repairSpeech", s.repairSpeech)
             .putBoolean("thinking", s.thinking)
             .putBoolean("instantCommands", s.instantCommands)
@@ -229,7 +230,7 @@ class SettingsStore(context: Context) {
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
             askBeforePermanent = prefs.getBoolean("askBeforePermanent", d.askBeforePermanent),
-            checkUnsureSends = prefs.getBoolean("checkUnsureSends", d.checkUnsureSends),
+            checkUnsure = prefs.getBoolean("checkUnsure", d.checkUnsure),
             repairSpeech = prefs.getBoolean("repairSpeech", d.repairSpeech),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,
             strictApprovals = prefs.getBoolean("strictApprovals", d.strictApprovals),
