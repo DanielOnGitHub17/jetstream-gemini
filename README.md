@@ -1,12 +1,16 @@
 # JetStream
 
-**Open-source Skydive for Android.** Talk to your phone or tablet and watch it do the work.
+**Open-source Skydive for Android.**
+
+<img src="docs/media/overlay.gif" width="436" alt="The JetStream voice bar opening into a blue flower with a Listening pill, then closing back into the bar">
+
+Talk to your phone or tablet and watch it do the work.
 
 You say what you want ("turn on dark theme, then Do Not Disturb", "draw a cat in the sketch app", "how much storage is left?"). JetStream reads the screen, makes a plan, and taps, swipes, types and draws until it is done, showing every touch as it goes. You can keep talking while it works: "don't change that one" drops a step without stopping the rest.
 
 It runs entirely on the device with your own API key and talks to the model provider directly. There is no JetStream server, no analytics and no crash reporting.
 
-![The overlay's states: the idle voice bar, Listening, Working, Paused, an Allow or Deny question before a delete, and "Was that for me?"](docs/verification/emulator-api36-overlay-states.jpg)
+![The overlay's states: the idle voice bar, Listening, Working, Paused, an Allow or Deny question, and "Was that for me?"](docs/media/overlay-states.jpg)
 
 *The voice bar opens into a blue flower while JetStream listens or works. The pill under it is the stop button.*
 
@@ -42,11 +46,11 @@ Without a key, tap **No key yet? Watch a scripted demo instead** under step 3. T
 
 **Stopping.** Tap the pill, say "stop", or press **volume-down twice**. Any of these ends the task at once.
 
-**Allow or Deny.** Before a tap lands on something destructive (delete, remove, uninstall, clear data, factory reset and similar), JetStream stops and shows **Allow** and **Deny** under the flower. Deny, or no answer in 90 seconds, and nothing is pressed. An optional stricter mode asks before sending, posting and paying too.
+**Allow or Deny.** By default JetStream just does what you ask, deleting and sending included. It stops for a yes only when it isn't sure the request was yours or heard right: if your words were cut off, heard over other talk or music, or low in confidence, it shows what it heard with **Allow** and **Deny** before deleting, sending, paying or calling. Deny, or no answer in 90 seconds, and nothing is pressed. Turn on **Ask before permanent actions** in Settings to be asked every time, and **Also ask before sending and paying** for the strictest mode.
 
 **Several goals at once.** Ask for more than one thing and JetStream keeps a checklist and works down it. A setting that is already the way you asked is left alone and reported as such.
 
-**Talking while it works.** The microphone stays open for the length of a task. A correction, another goal or a question reaches the running task without restarting it; "wait" pauses and "go on" resumes. Talk that wasn't meant for JetStream, such as a conversation with someone else or a TV, is sorted out and ignored. When it can't tell, it asks "Was that for me?" with **No** and **Yes**. [docs/listening.md](docs/listening.md) explains how that decision is made.
+**Talking while it works.** The microphone stays open for the length of a task. A correction, another goal or a question reaches the running task without restarting it; "wait" pauses and "go on" resumes. Talk that wasn't meant for JetStream, such as a conversation with someone else or a TV, is sorted out and ignored. When it can't tell, it asks "Was that for me?", which you can answer by voice or with **No** and **Yes**. [docs/listening.md](docs/listening.md) explains how that decision is made.
 
 **Drawing.** In a drawing app, JetStream plans a picture as a few simple strokes and draws them with multi-finger gestures. Some apps ignore strokes from an accessibility service; when two strokes leave no mark, it stops and suggests another app.
 
@@ -97,7 +101,7 @@ An agent that can touch your phone needs guard rails. These are enforced in code
 
 - **You can always stop it**, by tapping the pill, saying "stop", or pressing volume-down twice.
 - **You can always see it.** Every touch is drawn on screen, and the overlay is never in the screenshots it sends.
-- **Allow or Deny before destroying something**, as described above. The word list is editable in Settings. It matches English labels on taps only, so an unlabelled icon button or a swipe is not caught.
+- **Allow or Deny** before a permanent action when JetStream may have misheard you, or every time if you turn that on, as described above. The word list is editable in Settings. It matches English labels on taps only, so an unlabelled icon button or a swipe is not caught.
 - **No passwords.** `type_text` refuses password fields.
 - **Blocked apps.** JetStream will not open, read or act inside banking, wallet, payment, password manager and authenticator apps. The list is pattern based and editable in Settings; add your bank's package if it is missed.
 - **Step cap.** A task stops after 40 steps unless you raise it.
