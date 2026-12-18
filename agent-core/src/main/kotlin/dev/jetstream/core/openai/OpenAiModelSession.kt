@@ -120,7 +120,7 @@ class OpenAiModelSession(
 
     private fun body(input: List<Any>): Map<String, Any> = mapOf(
         "model" to config.model,
-        "instructions" to SystemPrompt.text(config.strictApprovals, config.spokenReplies),
+        "instructions" to SystemPrompt.text(config.strictApprovals, config.spokenReplies, config.askBeforeDeleting),
         "input" to input,
         "tools" to TOOLS,
         "reasoning" to mapOf("effort" to if (config.quickThinking) "none" else effort(config.effort)),
@@ -213,7 +213,7 @@ class OpenAiModelSession(
          * cache. Skipped while both are still warm from recent use.
          */
         suspend fun warm(apiKey: String, config: AgentConfig, http: OkHttpClient = shared, url: String = URL) {
-            val key = "${config.model}/${config.strictApprovals}/${config.spokenReplies}/${config.priorityTier}"
+            val key = "${config.model}/${config.strictApprovals}/${config.askBeforeDeleting}/${config.spokenReplies}/${config.priorityTier}"
             warm?.let { (warmed, at) -> if (warmed == key && System.nanoTime() - at < WARM_FOR_NANOS) return }
             warm = key to System.nanoTime()
             val session = OpenAiModelSession(http, apiKey, config, url)

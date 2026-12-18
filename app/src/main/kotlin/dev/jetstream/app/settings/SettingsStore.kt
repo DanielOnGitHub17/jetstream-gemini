@@ -73,7 +73,8 @@ data class AppSettings(
     val screenshotLongEdge: Int = ScreenshotSizer.DEFAULT_LONG_EDGE,
     val stepCap: Int = 40,
     val blockedApps: String = SafetyPolicy.DEFAULT_BLOCKED_PATTERNS.joinToString("\n"),
-    val confirmRisky: Boolean = true,
+    /** Off by default: JetStream deletes, sends and pays as asked, with no Allow or Deny. */
+    val askBeforePermanent: Boolean = false,
     /** Stop before a send, post or call when the request may have been misheard. */
     val checkUnsureSends: Boolean = false,
     val riskyTerms: String = RiskGate.DEFAULT_TERMS.joinToString("\n"),
@@ -128,7 +129,8 @@ data class AppSettings(
         fastMode = fastMode,
         screenshotLongEdge = screenshotLongEdge,
         stepCap = stepCap,
-        strictApprovals = strictApprovals,
+        strictApprovals = askBeforePermanent && strictApprovals,
+        askBeforeDeleting = askBeforePermanent,
         spokenReplies = speakReplies,
         quickThinking = !thinking,
         priorityTier = priorityTier,
@@ -141,7 +143,7 @@ data class AppSettings(
     fun riskGate(unsure: () -> Boolean = { false }): RiskGate? {
         val sending = if (checkUnsureSends) RiskGate.SENDING_TERMS else emptyList()
         return when {
-            !confirmRisky -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
+            !askBeforePermanent -> if (sending.isEmpty()) null else RiskGate(emptyList(), sending, unsure)
             strictApprovals -> RiskGate(RiskGate.parse(riskyTerms) + RiskGate.STRICT_EXTRA_TERMS)
             else -> RiskGate(RiskGate.parse(riskyTerms), sending, unsure)
         }
@@ -184,7 +186,7 @@ class SettingsStore(context: Context) {
             .putInt("screenshotLongEdge", s.screenshotLongEdge)
             .putInt("stepCap", s.stepCap)
             .putString("blockedApps", s.blockedApps)
-            .putBoolean("confirmRisky", s.confirmRisky)
+            .putBoolean("askBeforePermanent", s.askBeforePermanent)
             .putBoolean("checkUnsureSends", s.checkUnsureSends)
             .putBoolean("repairSpeech", s.repairSpeech)
             .putBoolean("thinking", s.thinking)
@@ -226,7 +228,7 @@ class SettingsStore(context: Context) {
             screenshotLongEdge = prefs.getInt("screenshotLongEdge", d.screenshotLongEdge).coerceIn(640, 2576),
             stepCap = prefs.getInt("stepCap", d.stepCap).coerceIn(5, 100),
             blockedApps = prefs.getString("blockedApps", d.blockedApps)!!,
-            confirmRisky = prefs.getBoolean("confirmRisky", d.confirmRisky),
+            askBeforePermanent = prefs.getBoolean("askBeforePermanent", d.askBeforePermanent),
             checkUnsureSends = prefs.getBoolean("checkUnsureSends", d.checkUnsureSends),
             repairSpeech = prefs.getBoolean("repairSpeech", d.repairSpeech),
             riskyTerms = prefs.getString("riskyTerms", d.riskyTerms)!!.takeUnless { it == LEGACY_RISKY_TERMS } ?: d.riskyTerms,

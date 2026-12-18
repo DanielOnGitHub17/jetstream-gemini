@@ -372,15 +372,15 @@ fun SettingsScreen(
 
                 Card {
                     Title("Approvals")
-                    Hint("By default JetStream just does what you ask, including sending messages, and stops for a yes only before deleting something.")
+                    Hint("By default JetStream just does what you ask, deleting and sending included, and never stops for a yes.")
                     Toggle(
-                        "Confirm before deleting",
-                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
-                        settings.confirmRisky,
-                    ) { on -> onChange { it.copy(confirmRisky = on) } }
+                        "Ask before permanent actions",
+                        "Before pressing a button whose label matches one of the words below, JetStream stops and shows Allow and Deny on the pill, and the model asks before deleting. Anyone can refuse by voice. Allowing takes a tap, because the microphone also hears \"yes\" said to someone else.",
+                        settings.askBeforePermanent,
+                    ) { on -> onChange { it.copy(askBeforePermanent = on) } }
                     Toggle(
                         "Also ask before sending and paying",
-                        "Stricter: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
+                        "With the one above on: adds send, post, share, pay, buy, order, subscribe and submit, and tells the model to ask first.",
                         settings.strictApprovals,
                     ) { on -> onChange { it.copy(strictApprovals = on) } }
                     Toggle(
@@ -392,7 +392,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = settings.riskyTerms,
                         onValueChange = { v -> onChange { it.copy(riskyTerms = v) } },
-                        enabled = settings.confirmRisky,
+                        enabled = settings.askBeforePermanent,
                         modifier = Modifier.fillMaxWidth().height(180.dp),
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     )

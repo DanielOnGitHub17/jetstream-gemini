@@ -30,6 +30,8 @@ data class AgentConfig(
     val speechHoldMs: Long = 4000,
     /** True tells the model to ask before sending, posting and paying as well as before deleting. */
     val strictApprovals: Boolean = false,
+    /** False tells the model to ask before nothing, deleting included. */
+    val askBeforeDeleting: Boolean = true,
     /** Whether replies are read aloud; when not, the model is asked for a few words instead of a spoken sentence. */
     val spokenReplies: Boolean = true,
     /** Turns the model's thinking down as far as that model allows, for speed. */
