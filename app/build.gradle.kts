@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,14 +17,25 @@ android {
         versionName = "0.1.0"
     }
 
+    // A published release is signed with the key named in keystore.properties (git-ignored, kept
+    // outside the repo). Without that file the release build falls back to the debug key.
+    val keystoreFile = rootProject.file("keystore.properties")
+    val releaseKey = if (keystoreFile.exists()) {
+        val props = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = file(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    } else null
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the APK installs for testing. Anything published
-            // needs a real signing key instead; see docs/releasing.md.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = releaseKey ?: signingConfigs.getByName("debug")
         }
     }
 
