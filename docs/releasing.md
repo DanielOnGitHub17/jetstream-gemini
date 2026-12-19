@@ -6,26 +6,29 @@
 
 Most of what remains is the Anthropic SDK and Jackson, which [`app/proguard-rules.pro`](../app/proguard-rules.pro) keeps whole because they find classes and properties by reflection. Trimming those rules is possible but every mistake shows up only at run time, as a failed request, so test against the real API before narrowing them.
 
-## Signing: read this before publishing anything
+## Signing
 
-The `release` build type is signed with the **Android debug key**. That is deliberate, so the APK installs for testing without any secret in the repository, and it has consequences:
+A published release is signed with the project's release key. The keystore and its passwords never go in the repository (`*.jks`, `*.keystore` and `keystore.properties` are git-ignored). To sign, put a `keystore.properties` in the repository root:
 
-- The debug key is not secret and differs per machine. The key on a CI runner is generated fresh on every run.
-- Android refuses to update an app with an APK signed by a different key, so two builds from different machines, or two CI releases, cannot update each other. Uninstall first.
-- Do not publish a debug-signed build to an app store or hand it to people as a real release.
+```
+storeFile=C:/path/outside/the/repo/jetstream-release.jks
+storePassword=...
+keyAlias=jetstream
+keyPassword=...
+```
 
-Before a real release, create a signing key, keep it out of the repository (`*.jks`, `*.keystore` and `keystore.properties` are already git-ignored), add a `signingConfigs` entry that reads it from a local properties file or CI secrets, and point the `release` build type at it.
+With that file present, `assembleRelease` signs with the release key. Without it the release build falls back to the Android debug key, which is fine for testing but must not be published: the debug key differs per machine, and Android refuses to update an app with an APK signed by a different key. Every published release must use the same release key, or users have to uninstall to update. Losing the keystore means future releases cannot update existing installs, so keep a backup.
 
 ## Cutting a GitHub Release
 
-Pushing a tag that starts with `v` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml): unit tests, `assembleRelease`, then a GitHub Release for the tag with `jetstream-<tag>.apk` attached.
+1. Bump `versionCode` and `versionName` in [`app/build.gradle.kts`](../app/build.gradle.kts) and merge that to `main`.
+2. From a clean checkout of `main` with `keystore.properties` in place, run `./gradlew test assembleRelease`.
+3. Check `app/build/outputs/apk/release/app-release.apk` is signed with the release key (`apksigner verify --print-certs`) and contains no API key.
+4. `gh release create v<version> jetstream-v<version>.apk --target main` with install notes.
 
-```
-git tag v0.1.0
-git push origin v0.1.0
-```
+API keys are entered by each user in the app's settings; no key is built into the APK. The debug-only adb hooks (including the key import) live in `app/src/debug` and are not in a release build.
 
-`versionName` and `versionCode` live in [`app/build.gradle.kts`](../app/build.gradle.kts); bump them before tagging. The workflow does not derive them from the tag.
+The **Test build** workflow builds a debug-signed APK on demand from the Actions tab, for testing only.
 
 ## Checking a release build by hand
 
