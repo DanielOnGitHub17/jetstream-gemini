@@ -22,9 +22,19 @@ It runs entirely on the device with your own API key and talks to the model prov
 >
 > JetStream is an independent project. Its look follows OpenAI's Skydive, but it is not affiliated with or endorsed by OpenAI.
 
-## Quickstart
+## Install
 
-You need an Android 11 or newer device, `adb`, JDK 17+, the Android SDK with platform `android-37.0`, and an API key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/) or [OpenRouter](https://openrouter.ai/).
+You need an Android 11 or newer phone or tablet and an API key from [Anthropic](https://console.anthropic.com/), [OpenAI](https://platform.openai.com/) or [OpenRouter](https://openrouter.ai/). No key is built into the app; you add your own.
+
+1. On the device, open the [latest release](https://github.com/IMINABO1/jetstream/releases/latest) and download the `jetstream-v….apk` file.
+2. Open the downloaded file. If Android asks, allow your browser or file manager to install unknown apps, then tap **Install**.
+3. When you turn on the accessibility service during setup below, Android 13 and newer may block it as a **Restricted setting**. If so, go to **Settings > Apps > JetStream**, tap the **⋮** menu, choose **Allow restricted settings**, and turn the service on again.
+
+Releases are signed with the same key, so a newer release installs over an older one.
+
+### Build from source
+
+You need `adb`, JDK 17+ and the Android SDK with platform `android-37.0`.
 
 ```
 git clone https://github.com/IMINABO1/jetstream.git
@@ -33,6 +43,10 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+A debug build is signed with your machine's debug key, so uninstall the release first.
+
+## Set up
 
 Open JetStream and work down the **Get set up** checklist:
 
