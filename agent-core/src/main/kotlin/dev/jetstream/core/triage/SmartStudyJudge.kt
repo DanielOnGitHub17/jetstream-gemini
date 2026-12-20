@@ -29,7 +29,8 @@ class SmartStudyJudge(
         val request = Request.Builder().url(url).header("api-key", key)
             .post(Judges.JSON.writeValueAsBytes(mapOf(
                 "model" to deployment, "instructions" to Triage.prompt(scene.moment),
-                "input" to Triage.describe(scene, utterance), "store" to false, "max_output_tokens" to 256,
+                "input" to Triage.describe(scene, utterance), "store" to false, "max_output_tokens" to 1024,
+                "reasoning" to mapOf("effort" to "low"),
             )).toRequestBody("application/json".toMediaType())).build()
         val reply = try {
             cancellableHttp(http, request) {

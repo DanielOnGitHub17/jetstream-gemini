@@ -39,6 +39,7 @@ class ProviderJudgesTest {
             assertEquals("azure-key", request.getHeader("api-key"))
             val body = ObjectMapper().readTree(request.body.readUtf8())
             assertEquals("sol-deployment", body["model"].asText())
+            assertEquals("low", body["reasoning"]["effort"].asText())
             assertFalse(body["store"].asBoolean())
         }
     }

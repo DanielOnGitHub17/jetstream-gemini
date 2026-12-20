@@ -130,7 +130,10 @@ class OpenAiModelSession(
         "instructions" to SystemPrompt.text(config.strictApprovals, config.spokenReplies, config.askBeforeDeleting),
         "input" to input,
         "tools" to TOOLS,
-        "reasoning" to mapOf("effort" to if (config.quickThinking) "none" else effort(config.effort)),
+        // SmartStudy's Sol deployment always reasons; its lowest supported effort is low.
+        "reasoning" to mapOf("effort" to if (config.quickThinking) {
+            if (config.provider == Provider.SMARTSTUDY) "low" else "none"
+        } else effort(config.effort)),
         "max_output_tokens" to MAX_OUTPUT_TOKENS,
         "stream" to true,
         "store" to false,

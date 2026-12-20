@@ -23,10 +23,12 @@ class SmartStudyModelSessionTest {
     }
 
     @Test fun `Azure endpoint uses its own key deployment and compatible image options`() = runBlocking {
+        for ((quick, expectedEffort) in listOf(true to "low", false to "high")) {
         MockWebServer().use { server ->
             server.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
             server.enqueue(MockResponse().setBody("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Hello\"}]}]}}\n\n"))
             val config = AgentConfig(provider = Provider.SMARTSTUDY, model = "gpt-6.1-sol", priorityTier = true,
+                quickThinking = quick, effort = Effort.HIGH,
                 smartStudyEndpoint = server.url("/openai/v1/responses").newBuilder().host("127.0.0.1").build().toString())
             val result = OpenAiModelSession(OkHttpClient(), "azure-test", config).send(UserTurn(parts = listOf(Part.Text("hi"), Part.Image(byteArrayOf(1)))))
             assertEquals("Hello", result.text)
@@ -36,10 +38,12 @@ class SmartStudyModelSessionTest {
             assertNull(request.getHeader("Authorization"))
             val body = ObjectMapper().readTree(request.body.readUtf8())
             assertEquals("gpt-6.1-sol", body["model"].asText())
+            assertEquals(expectedEffort, body["reasoning"]["effort"].asText())
             assertFalse(body.has("service_tier"))
             assertFalse(body.has("prompt_cache_key"))
             assertEquals("high", body["input"][0]["content"][1]["detail"].asText())
             assertFalse(body["store"].asBoolean())
+        }
         }
     }
 }
