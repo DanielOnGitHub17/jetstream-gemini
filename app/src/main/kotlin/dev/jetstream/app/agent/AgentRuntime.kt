@@ -1042,6 +1042,12 @@ class AgentRuntime(
                 running = null
                 duplex?.cancel()
                 Log.i(TAG, "task ended: " + describe(outcome))
+                if (outcome is AgentOutcome.Failed) {
+                    // Logcat limits each entry by bytes; small chunks also fit non-ASCII error messages.
+                    outcome.message.chunked(800).forEachIndexed { index, part ->
+                        Log.e(TAG, "task error [${index + 1}]: $part")
+                    }
+                }
                 // A conversation the provider has rejected would fail the same way on every later request.
                 if (outcome is AgentOutcome.Failed && loop === agent) loop = null
                 val acted = taskSteps.any { it.tools.isNotEmpty() } || taskRepeated != null

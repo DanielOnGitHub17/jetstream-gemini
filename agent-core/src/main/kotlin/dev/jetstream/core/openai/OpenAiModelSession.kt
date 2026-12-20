@@ -253,7 +253,9 @@ class OpenAiModelSession(
                 null
             }
             val code = error?.path("code")?.asText().orEmpty()
-            val detail = error?.path("message")?.asText().orEmpty().take(200)
+            val detail = error?.path("message")?.asText().orEmpty()
+            val parameter = error?.path("param")?.takeUnless { it.isNull }?.asText().orEmpty()
+            val context = listOf("HTTP $status", code, parameter).filter { it.isNotBlank() }.joinToString(", ")
             return when {
                 status == 401 -> ModelException(ModelErrorKind.AUTH, "$provider rejected the API key. Check it in JetStream's settings.")
                 status == 403 -> ModelException(ModelErrorKind.PERMISSION, "This API key is not allowed to use the selected model.")
@@ -263,7 +265,7 @@ class OpenAiModelSession(
                 status == 429 -> ModelException(ModelErrorKind.RATE_LIMIT, "Rate limit reached. Wait a moment and try again.")
                 status == 503 -> ModelException(ModelErrorKind.OVERLOADED, "$provider is overloaded right now. Try again shortly.")
                 status >= 500 -> ModelException(ModelErrorKind.SERVER, "$provider had a server error. Try again shortly.")
-                else -> ModelException(ModelErrorKind.BAD_REQUEST, "$provider did not accept the request: $detail")
+                else -> ModelException(ModelErrorKind.BAD_REQUEST, "$provider did not accept the request ($context): $detail")
             }
         }
     }

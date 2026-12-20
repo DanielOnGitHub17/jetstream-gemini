@@ -10,6 +10,18 @@ import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.*
 
 class SmartStudyModelSessionTest {
+    @Test fun `Azure validation errors preserve the full message and identify the unsupported parameter`() {
+        val message = "Unsupported value: " + "details ".repeat(100) + "END OF ERROR"
+        val body = ObjectMapper().writeValueAsString(mapOf("error" to mapOf(
+            "message" to message, "code" to "unsupported_value", "param" to "reasoning.effort",
+        )))
+        val error = OpenAiModelSession.failure(400, body, Provider.SMARTSTUDY.label)
+        assertEquals(ModelErrorKind.BAD_REQUEST, error.kind)
+        assertTrue(error.userMessage.contains(message))
+        assertTrue(error.userMessage.contains("HTTP 400"))
+        assertTrue(error.userMessage.contains("reasoning.effort"))
+    }
+
     @Test fun `Azure endpoint uses its own key deployment and compatible image options`() = runBlocking {
         MockWebServer().use { server ->
             server.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
