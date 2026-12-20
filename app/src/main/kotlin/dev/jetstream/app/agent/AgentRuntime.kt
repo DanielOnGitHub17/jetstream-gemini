@@ -324,7 +324,14 @@ class AgentRuntime(
             JudgeChoice.HAIKU,
             JudgeChoice.LUNA,
         )
-        val judge = choices.firstNotNullOfOrNull { choice -> settings.apiKey(choice.provider)?.let { Judges.create(choice, it) } }
+        val selectedJudge = if (current.speechSorting == SpeechSorting.JEV && settings.apiKey(Provider.OPENROUTER) != null) null else settings.apiKey(current.provider)?.let { key ->
+            when (current.provider) {
+                Provider.GEMINI -> dev.jetstream.core.gemini.GeminiJudge.create(key, current.activeModel)
+                Provider.SMARTSTUDY -> dev.jetstream.core.triage.SmartStudyJudge.create(key, current.activeModel, current.agentConfig().smartStudyEndpoint)
+                else -> null
+            }
+        }
+        val judge = selectedJudge ?: choices.firstNotNullOfOrNull { choice -> settings.apiKey(choice.provider)?.let { Judges.create(choice, it) } }
         val repair = settings.apiKey(Provider.OPENAI)?.takeIf { current.repairSpeech }?.let { Judges.repair(JudgeChoice.LUNA, it) }
         return Triage(judge, repair = repair)
     }
@@ -780,8 +787,11 @@ class AgentRuntime(
         if (current.engine != Engine.CLAUDE) return
         val key = settings.apiKey() ?: return
         scope.launch {
-            if (current.provider == Provider.OPENAI) OpenAiModelSession.warm(key, current.agentConfig())
-            else ClaudeModelSession.warm(key, current.agentConfig())
+            when (current.provider) {
+                Provider.OPENAI -> OpenAiModelSession.warm(key, current.agentConfig())
+                Provider.ANTHROPIC, Provider.OPENROUTER -> ClaudeModelSession.warm(key, current.agentConfig())
+                Provider.GEMINI, Provider.SMARTSTUDY -> Unit
+            }
         }
     }
 
