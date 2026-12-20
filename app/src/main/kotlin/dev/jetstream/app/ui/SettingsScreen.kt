@@ -125,7 +125,7 @@ fun SettingsScreen(
                         Provider.OPENROUTER to "OpenRouter (openrouter.ai), which passes them on to a model host and bills you",
                         Provider.OPENAI to "OpenAI, directly (api.openai.com), for its GPT models",
                         Provider.GEMINI to "Gemini, directly (generativelanguage.googleapis.com)",
-                        Provider.SMARTSTUDY to "SmartStudy, through your configured Azure endpoint",
+                        Provider.AZURE to "Azure (self-provided), using your own endpoint and deployment",
                     ).forEach { (provider, label) ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -143,18 +143,18 @@ fun SettingsScreen(
 
                 Card {
                     Title("Model")
-                    if (settings.provider == Provider.GEMINI || settings.provider == Provider.SMARTSTUDY) {
+                    if (settings.provider == Provider.GEMINI || settings.provider == Provider.AZURE) {
                         val gemini = settings.provider == Provider.GEMINI
-                        Hint(if (gemini) "A Gemini model that supports images and function calling." else "Use the exact Azure deployment name. Your API key is saved separately below.")
+                        Hint(if (gemini) "A Gemini model that supports images and function calling." else "Enter your Azure resource endpoint and exact deployment name. Both are required. Your API key is saved separately below.")
                         OutlinedTextField(
-                            value = if (gemini) settings.geminiModel else settings.smartStudyDeployment,
-                            onValueChange = { typed -> onChange { if (gemini) it.copy(geminiModel = typed.trim()) else it.copy(smartStudyDeployment = typed.trim()) } },
+                            value = if (gemini) settings.geminiModel else settings.azureDeployment,
+                            onValueChange = { typed -> onChange { if (gemini) it.copy(geminiModel = typed.trim()) else it.copy(azureDeployment = typed.trim()) } },
                             label = { Text(if (gemini) "Gemini model ID" else "Azure deployment name") },
                             singleLine = true, modifier = Modifier.fillMaxWidth(),
                         )
                         if (!gemini) OutlinedTextField(
-                            value = settings.smartStudyEndpoint,
-                            onValueChange = { typed -> onChange { it.copy(smartStudyEndpoint = typed.trim()) } },
+                            value = settings.azureEndpoint,
+                            onValueChange = { typed -> onChange { it.copy(azureEndpoint = typed.trim()) } },
                             label = { Text("HTTPS Responses endpoint URL") },
                             singleLine = true, modifier = Modifier.fillMaxWidth(),
                         )
@@ -522,6 +522,6 @@ internal fun keyHint(provider: Provider): String = when (provider) {
     Provider.ANTHROPIC -> "sk-ant-…"
     Provider.OPENROUTER -> "sk-or-…"
     Provider.GEMINI -> "Google AI Studio API key"
-    Provider.SMARTSTUDY -> "Azure API key"
+    Provider.AZURE -> "Azure API key"
     Provider.OPENAI -> "sk-…"
 }

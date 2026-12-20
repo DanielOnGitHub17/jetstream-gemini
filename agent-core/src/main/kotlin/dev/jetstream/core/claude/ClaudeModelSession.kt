@@ -227,7 +227,7 @@ class ClaudeModelSession(
             val builder = when (provider) {
                 Provider.ANTHROPIC -> AnthropicOkHttpClient.builder().apiKey(apiKey)
                 Provider.OPENROUTER -> openRouter(AnthropicOkHttpClient.builder(), apiKey)
-                Provider.OPENAI, Provider.GEMINI, Provider.SMARTSTUDY -> error("This provider has its own ModelSession")
+                Provider.OPENAI, Provider.GEMINI, Provider.AZURE -> error("This provider has its own ModelSession")
             }
             return builder.build().also { shared = Triple(apiKey, provider, it) }
         }

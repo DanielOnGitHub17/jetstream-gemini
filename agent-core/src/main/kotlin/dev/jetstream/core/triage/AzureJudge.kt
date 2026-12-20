@@ -13,7 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
 /** Uses the user's Azure deployment; no separate OpenAI account is needed. */
-class SmartStudyJudge(
+class AzureJudge(
     private val key: String,
     private val deployment: String,
     private val endpoint: String,
@@ -21,7 +21,7 @@ class SmartStudyJudge(
 ) : UtteranceJudge {
     companion object {
         private val azureHttp = Judges.http.newBuilder().followRedirects(false).build()
-        fun create(key: String, deployment: String, endpoint: String): UtteranceJudge = SmartStudyJudge(key, deployment, endpoint)
+        fun create(key: String, deployment: String, endpoint: String): UtteranceJudge = AzureJudge(key, deployment, endpoint)
     }
     override suspend fun judge(utterance: String, scene: Scene): Verdict {
         val url = endpoint.toHttpUrl()
@@ -34,12 +34,12 @@ class SmartStudyJudge(
             )).toRequestBody("application/json".toMediaType())).build()
         val reply = try {
             cancellableHttp(http, request) {
-                if (!it.isSuccessful) throw ModelException(ModelErrorKind.SERVER, "SmartStudy speech sorting failed (HTTP ${it.code}).")
+                if (!it.isSuccessful) throw ModelException(ModelErrorKind.SERVER, "Azure speech sorting failed (HTTP ${it.code}).")
                 Judges.JSON.readTree(it.body!!.byteStream())
             }
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            throw ModelException(ModelErrorKind.NETWORK, "Could not reach SmartStudy.", e)
+            throw ModelException(ModelErrorKind.NETWORK, "Could not reach Azure.", e)
         }
         val text = reply.path("output").filter { it.path("type").asText() == "message" }
             .flatMap { it.path("content").toList() }.joinToString("") { it.path("text").asText("") }

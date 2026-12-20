@@ -40,7 +40,7 @@ class OpenAiModelSession(
     private val http: OkHttpClient,
     private val apiKey: String,
     private val config: AgentConfig,
-    private val url: String = if (config.provider == Provider.SMARTSTUDY) config.smartStudyEndpoint else URL,
+    private val url: String = if (config.provider == Provider.AZURE) config.azureEndpoint else URL,
 ) : ModelSession {
 
     private var history: List<Any> = emptyList()
@@ -58,15 +58,18 @@ class OpenAiModelSession(
     }
 
     override suspend fun send(turn: UserTurn, onText: (String) -> Unit): ModelTurn {
-        if (config.provider == Provider.SMARTSTUDY) {
+        if (config.provider == Provider.AZURE) {
+            if (config.model.isBlank()) {
+                throw ModelException(ModelErrorKind.BAD_REQUEST, "Enter your Azure deployment name in Settings.")
+            }
             val endpoint = url.toHttpUrlOrNull()
             if (endpoint == null || (!endpoint.isHttps && endpoint.host != "127.0.0.1" && endpoint.host != "localhost")) {
-                throw ModelException(ModelErrorKind.BAD_REQUEST, "Set a valid HTTPS SmartStudy Responses endpoint in Settings.")
+                throw ModelException(ModelErrorKind.BAD_REQUEST, "Set a valid HTTPS Azure Responses endpoint in Settings.")
             }
         }
         val input = history + items(turn)
         val request = Request.Builder().url(url)
-            .header(if (config.provider == Provider.SMARTSTUDY) "api-key" else "Authorization", if (config.provider == Provider.SMARTSTUDY) apiKey else "Bearer $apiKey")
+            .header(if (config.provider == Provider.AZURE) "api-key" else "Authorization", if (config.provider == Provider.AZURE) apiKey else "Bearer $apiKey")
             .post(JSON.writeValueAsBytes(body(input)).toRequestBody(MEDIA))
             .build()
         val started = System.nanoTime()
@@ -130,9 +133,9 @@ class OpenAiModelSession(
         "instructions" to SystemPrompt.text(config.strictApprovals, config.spokenReplies, config.askBeforeDeleting),
         "input" to input,
         "tools" to TOOLS,
-        // SmartStudy's Sol deployment always reasons; its lowest supported effort is low.
+        // Some Azure deployments require reasoning; use low instead of disabling it.
         "reasoning" to mapOf("effort" to if (config.quickThinking) {
-            if (config.provider == Provider.SMARTSTUDY) "low" else "none"
+            if (config.provider == Provider.AZURE) "low" else "none"
         } else effort(config.effort)),
         "max_output_tokens" to MAX_OUTPUT_TOKENS,
         "stream" to true,
@@ -140,7 +143,7 @@ class OpenAiModelSession(
         "include" to listOf("reasoning.encrypted_content"),
         // Sends every request with this prompt to the same cache, so the warm-up and the task share it.
         "prompt_cache_key" to CACHE_KEY,
-    ).let { if (config.provider == Provider.SMARTSTUDY) it - "prompt_cache_key" else it } +
+    ).let { if (config.provider == Provider.AZURE) it - "prompt_cache_key" else it } +
         if (config.priorityTier && config.provider == Provider.OPENAI) mapOf("service_tier" to "priority") else emptyMap()
 
     /** Tool results first, in the order the calls were made, then the new message. */
@@ -164,7 +167,7 @@ class OpenAiModelSession(
         is Part.Image -> mapOf(
             "type" to "input_image",
             "image_url" to "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(part.jpeg),
-            "detail" to if (config.provider == Provider.SMARTSTUDY) "high" else "original",
+            "detail" to if (config.provider == Provider.AZURE) "high" else "original",
         )
     }
 
@@ -212,7 +215,7 @@ class OpenAiModelSession(
         private val azureShared: OkHttpClient by lazy { shared.newBuilder().followRedirects(false).build() }
 
         fun create(apiKey: String, config: AgentConfig): OpenAiModelSession =
-            OpenAiModelSession(if (config.provider == Provider.SMARTSTUDY) azureShared else shared, apiKey, config)
+            OpenAiModelSession(if (config.provider == Provider.AZURE) azureShared else shared, apiKey, config)
 
         const val CACHE_KEY = "jetstream-agent"
 

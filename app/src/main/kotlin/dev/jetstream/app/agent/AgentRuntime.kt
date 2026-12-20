@@ -327,7 +327,7 @@ class AgentRuntime(
         val selectedJudge = if (current.speechSorting == SpeechSorting.JEV && settings.apiKey(Provider.OPENROUTER) != null) null else settings.apiKey(current.provider)?.let { key ->
             when (current.provider) {
                 Provider.GEMINI -> dev.jetstream.core.gemini.GeminiJudge.create(key, current.activeModel)
-                Provider.SMARTSTUDY -> dev.jetstream.core.triage.SmartStudyJudge.create(key, current.activeModel, current.agentConfig().smartStudyEndpoint)
+                Provider.AZURE -> dev.jetstream.core.triage.AzureJudge.create(key, current.activeModel, current.agentConfig().azureEndpoint)
                 else -> null
             }
         }
@@ -790,7 +790,7 @@ class AgentRuntime(
             when (current.provider) {
                 Provider.OPENAI -> OpenAiModelSession.warm(key, current.agentConfig())
                 Provider.ANTHROPIC, Provider.OPENROUTER -> ClaudeModelSession.warm(key, current.agentConfig())
-                Provider.GEMINI, Provider.SMARTSTUDY -> Unit
+                Provider.GEMINI, Provider.AZURE -> Unit
             }
         }
     }
